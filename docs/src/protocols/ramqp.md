@@ -5,6 +5,20 @@ from the 0-9-1 specification plus RabbitMQ's extensions, and tested against Rabb
 
 Commands: `send`, `recv`, `unsub`, `move`, `dest create` and `dest delete`, `ping`.
 
+## RabbitMQ connection strings
+
+RabbitMQ's own URIs (`amqp://user:pass@host:5672/vhost`, as client libraries and hosted services
+give them) mean AMQP 0-9-1, but in pub `amqp://` is [AMQP 1.0](amqp.md), a different protocol, and
+the path is the destination, not the vhost. Change the scheme to `ramqp://` (or `amqps://` to
+`ramqps://`) and move the vhost to the `vhost` setting:
+
+```text
+amqp://app:secret@rabbit.example:5672/orders-vhost          RabbitMQ URI
+ramqp://app:secret@rabbit.example:5672/queue/orders?vhost=orders-vhost   pub
+```
+
+An alias saves repeating it: `pub alias add rabbit ramqp://app@rabbit.example --set vhost=orders-vhost`.
+
 | Setting | Default | |
 |---|---|---|
 | `vhost` | `/` | the virtual host (an unknown one is exit 67) |
