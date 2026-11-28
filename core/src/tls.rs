@@ -724,7 +724,8 @@ impl ServerCertVerifier for NoVerify {
 mod tests {
     use super::*;
     use rcgen::{
-        BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair, SanType,
+        BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+        SanType,
     };
 
     fn ca() -> Ca {
@@ -733,7 +734,7 @@ mod tests {
 
     struct Ca {
         cert: rcgen::Certificate,
-        key: KeyPair,
+        issuer: Issuer<'static, KeyPair>,
     }
 
     fn ca_named(name: &str) -> Ca {
@@ -743,7 +744,7 @@ mod tests {
         let key = KeyPair::generate().unwrap();
         Ca {
             cert: p.self_signed(&key).unwrap(),
-            key,
+            issuer: Issuer::new(p, key),
         }
     }
 
@@ -752,7 +753,7 @@ mod tests {
         p.subject_alt_names = sans;
         p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         let key = KeyPair::generate().unwrap();
-        p.signed_by(&key, &ca.cert, &ca.key).unwrap().der().clone()
+        p.signed_by(&key, &ca.issuer).unwrap().der().clone()
     }
 
     fn uri(s: &str) -> SanType {
@@ -961,7 +962,7 @@ mod tests {
         let mut p = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
         p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         let key = KeyPair::generate().unwrap();
-        let cert = p.signed_by(&key, &ca.cert, &ca.key).unwrap();
+        let cert = p.signed_by(&key, &ca.issuer).unwrap();
         let ca_path = dir.join("ca.pem");
         std::fs::write(&ca_path, ca.cert.pem()).unwrap();
 

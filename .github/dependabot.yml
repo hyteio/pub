@@ -1,0 +1,22 @@
+# Weekly pull requests for outdated GitHub Actions and Cargo dependencies.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # Compatible updates in one pull request; new major versions get their own.
+      cargo-minor:
+        update-types: [minor, patch]
+    ignore:
+      # Pinned on purpose: the no-op adapter keeps url's IDNA tables out of the binary.
+      - dependency-name: idna_adapter

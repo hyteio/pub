@@ -20,7 +20,7 @@ anyhow = "1"
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 # Pure-Rust zlib for OpenWire compression (jms.useCompression).
-miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 percent-encoding = "2"
 quick-xml = "0.42"
 # preserve_order keeps fields, properties and headers in message order.
@@ -35,7 +35,7 @@ url = "2"
 # url's Unicode host name (IDNA) support only applies to http-like schemes, never
 # to pub's: the no-op adapter keeps its tables out of the binary.
 idna_adapter = "=1.0.0"
-rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 
 # Release binaries (`cargo build --profile dist`): built for size. pub waits on
 # the network, not the CPU, so `z` costs it little. pub catches no panics, so
