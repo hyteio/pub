@@ -126,3 +126,9 @@ jobs:
             exit 1
           }
       - run: mdbook build docs
+      # The site layout the Docs workflow deploys (no releases here, so main at the root too).
+      - name: assemble the versioned site
+        run: |
+          mkdir -p "$RUNNER_TEMP/releases"
+          docs/site/assemble.sh docs/book "$RUNNER_TEMP/releases" "$RUNNER_TEMP/site"
+          test -f "$RUNNER_TEMP/site/versions.json" && test -f "$RUNNER_TEMP/site/main/index.html"

@@ -89,14 +89,39 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
    ([`gh attestation verify`](../installation.md#verifying-a-download)).
 3. It creates the GitHub release, with a `pub-<tag>-<target>.tar.gz` per platform (the binary,
    `LICENSE` and `README.md`), its SHA-256 checksum, and notes generated from the commits.
-4. It publishes this book to GitHub Pages with `.github/workflows/docs.yml`. CI builds the book but
-   doesn't publish it. To publish documentation changes between releases, run the **Docs** workflow
-   from the Actions tab (Run workflow, on `main`).
+4. It builds this release's documentation from the tag and attaches it to the release as
+   `pub-docs-<tag>.tar.gz` (`.github/workflows/docs-release.yml`), then republishes the site.
 5. It writes `Formula/pub.rb` to the [hyteio/homebrew-tap](https://github.com/hyteio/homebrew-tap)
    repository, from `.github/scripts/homebrew-formula.sh` and the release's checksums. This needs
    the `HOMEBREW_TAP_TOKEN` secret in the `homebrew` environment (limited to `v*` tags): a
    fine-grained token with Contents read and write on that repository only. Without it the step is
    skipped.
 
-The install script, `docs/src/install.sh`, is served from the documentation site
-(`https://hyteio.github.io/pub/install.sh`), so changes to it go live when the docs are published.
+## The documentation site
+
+`.github/workflows/docs.yml` publishes the site to GitHub Pages:
+
+| Path | Contents |
+|---|---|
+| `/pub/` | the latest release |
+| `/pub/vX.Y.Z/` | each release, exactly as it shipped (from its `pub-docs-vX.Y.Z.tar.gz`) |
+| `/pub/main/` | `main`, which can include unreleased changes |
+
+`docs/site/assemble.sh` puts them together and adds `docs/site/version-picker.js` to every page:
+a version menu in the top bar, and a note on older and `main` pages pointing to the latest release.
+Released books aren't rebuilt, so their content stays as it was; the picker comes from `main`.
+
+The site is republished on every push to `main` that changes `docs/`, by each release, and by hand
+from the Actions tab (Docs → Run workflow). A release without attached docs is left out; to add
+them, run **Release docs** with its tag.
+
+To try the site locally (served at `http://localhost:8000/pub/`):
+
+```bash
+MDBOOK_OUTPUT__HTML__SITE_URL=/pub/main/ mdbook build docs -d /tmp/pub-docs/main
+mkdir -p /tmp/pub-docs/releases && docs/site/assemble.sh /tmp/pub-docs/main /tmp/pub-docs/releases /tmp/pub-docs/www/pub
+python3 -m http.server --directory /tmp/pub-docs/www
+```
+
+The install script, `docs/src/install.sh`, is served from the latest release's documentation
+(`https://hyteio.github.io/pub/install.sh`), so changes to it go live with the next release.

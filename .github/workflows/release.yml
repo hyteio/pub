@@ -141,8 +141,21 @@ jobs:
           git diff --cached --quiet || git commit -m "pub $version"
           git push
 
+  # This release's docs, attached to it as pub-docs-<tag>.tar.gz, then the whole site republished.
+  docs-release:
+    needs: release
+    # pages and id-token: GitHub checks them for docs-release.yml's publish job, which only runs
+    # when that workflow is started by hand.
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs-release.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   docs:
-    needs: check
+    needs: docs-release
     permissions:
       contents: read
       pages: write
