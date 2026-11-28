@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # deploy-pages looks up the run's github-pages artifact through the Actions API.
+      actions: read
       pages: write
       id-token: write
     environment:
