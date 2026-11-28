@@ -3,6 +3,24 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
+## 1.0.4
+
+### Documentation
+
+- The documentation site keeps every release from 1.0.4 on: the latest release at the top, older
+  ones and `main` (unreleased changes) under the version menu in the top bar.
+- A new logo and favicon.
+- The RabbitMQ page explains how RabbitMQ's `amqp://…/vhost` URIs map to pub's `ramqp://` URLs.
+
+### Fixes
+
+- Updated dependencies, including `url` 2.5.9 for RUSTSEC-2026-0592 (a stack overflow on nested
+  `blob:` URLs, which pub never parses).
+
+### Internal
+
+- Rust edition 2024. No change in behaviour.
+
 ## 1.0.3
 
 - `pub --help` and the starter configuration from `pub config init` use ActiveMQ OpenWire

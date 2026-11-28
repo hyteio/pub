@@ -1,7 +1,7 @@
 name: Docs
 
 # Publishes the documentation site to GitHub Pages: the latest release at /pub/, every release at
-# /pub/vX.Y.Z/ (from the pub-docs-vX.Y.Z.tar.gz attached to it, see docs-release.yml) and main at
+# /pub/vX.Y.Z/ (from the pub-docs-vX.Y.Z.tar.gz published with it, see release.yml) and main at
 # /pub/main/, with a version picker on every page (docs/site/). Runs on every push to main that
 # changes docs/, when a release calls it, and by hand from the Actions tab (Docs → Run workflow).
 on:

@@ -89,8 +89,10 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
    ([`gh attestation verify`](../installation.md#verifying-a-download)).
 3. It creates the GitHub release, with a `pub-<tag>-<target>.tar.gz` per platform (the binary,
    `LICENSE` and `README.md`), its SHA-256 checksum, and notes generated from the commits.
-4. It builds this release's documentation from the tag and attaches it to the release as
-   `pub-docs-<tag>.tar.gz` (`.github/workflows/docs-release.yml`), then republishes the site.
+4. It builds this release's documentation from the tag and publishes it with the release as
+   `pub-docs-<tag>.tar.gz`, then republishes the site. Releases are immutable once published (a
+   repository setting), so the docs bundle has to go out with the binaries; nothing can be added
+   to a release afterwards.
 5. It writes `Formula/pub.rb` to the [hyteio/homebrew-tap](https://github.com/hyteio/homebrew-tap)
    repository, from `.github/scripts/homebrew-formula.sh` and the release's checksums. This needs
    the `HOMEBREW_TAP_TOKEN` secret in the `homebrew` environment (limited to `v*` tags): a
@@ -112,8 +114,8 @@ a version menu in the top bar, and a note on older and `main` pages pointing to 
 Released books aren't rebuilt, so their content stays as it was; the picker comes from `main`.
 
 The site is republished on every push to `main` that changes `docs/`, by each release, and by hand
-from the Actions tab (Docs → Run workflow). A release without attached docs is left out; to add
-them, run **Release docs** with its tag.
+from the Actions tab (Docs → Run workflow). Releases before 1.0.4 have no docs bundle, so they
+aren't on the site.
 
 To try the site locally (served at `http://localhost:8000/pub/`):
 
