@@ -30,9 +30,9 @@ pub use anyhow;
 pub use config::Config;
 pub use connection::{Codec, Connection, Decoded};
 pub use endpoint::Endpoint;
-pub use error::{exit_code, Error, ErrorKind, Result};
+pub use error::{Error, ErrorKind, Result, exit_code};
 pub use format::{Format, FormatContext, MessageWriter, Record};
-pub use message::{now_millis, BodyType, Field, Message, Value};
+pub use message::{BodyType, Field, Message, Value, now_millis};
 pub use module::{
     Context, Destination, DestinationOption, MessageCapabilities, Module, OptionScope,
     ReceiveOptions, Registry, SchemeInfo, Session, Verb,

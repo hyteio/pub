@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use pub_core::module::{Destination, DestinationKinds};
-use pub_core::{exit_code, Context, Endpoint, Module, Session, Trace};
+use pub_core::{Context, Endpoint, Module, Session, Trace, exit_code};
 use pub_openwire::mock::{MockBroker, MockConfig};
 use pub_openwire::session::BrokerType;
 use pub_openwire::{OpenWireModule, OpenWireSession};

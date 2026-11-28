@@ -5,7 +5,7 @@ use std::time::Duration;
 use pub_core::message::Property;
 use pub_core::module::{Destination, DestinationKinds, ReceiveOptions};
 use pub_core::{
-    exit_code, BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, Value,
+    BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, Value, exit_code,
 };
 use pub_ramqp::mock::{MockBroker, MockConfig};
 use pub_ramqp::{RamqpModule, RamqpSession};

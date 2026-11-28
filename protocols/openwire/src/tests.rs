@@ -4,7 +4,7 @@
 use pub_core::{Codec, Decoded};
 
 use crate::codec::OpenWireCodec;
-use crate::primitive::{encode_map, Primitive};
+use crate::primitive::{Primitive, encode_map};
 use crate::types::*;
 use crate::wire::Encoding;
 
@@ -73,7 +73,9 @@ fn nested_object_exact_bytes() {
     // Loose: cmd, resp, present, type 121, string(present, len 1, 'c'), long 1.
     assert_eq!(
         encode(LOOSE, &si),
-        [0, 0, 0, 20, 4, 0, 0, 0, 1, 1, 1, 121, 1, 0, 1, b'c', 0, 0, 0, 0, 0, 0, 0, 1]
+        [
+            0, 0, 0, 20, 4, 0, 0, 0, 1, 1, 1, 121, 1, 0, 1, b'c', 0, 0, 0, 0, 0, 0, 0, 1
+        ]
     );
     // Tight bits, LSB first: resp=1, present=1, string present=1, ascii=1, long size (0,1) = 0b10_1111.
     // Data: cmd, type 121, string len 1 'c', long as u16.
@@ -452,10 +454,12 @@ fn framing() {
     padded.push(0);
     let n = padded.len() as i32 - 4;
     padded[..4].copy_from_slice(&n.to_be_bytes());
-    assert!(codec(LOOSE)
-        .decode(&padded)
-        .unwrap_err()
-        .to_string()
-        .contains("trailing bytes"));
+    assert!(
+        codec(LOOSE)
+            .decode(&padded)
+            .unwrap_err()
+            .to_string()
+            .contains("trailing bytes")
+    );
     assert!(codec(LOOSE).decode(&[0xFF, 0xFF, 0xFF, 0xFF]).is_err()); // negative size
 }

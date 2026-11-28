@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
 use pub_core::{
-    exit_code, Context, Destination, Endpoint, Field, Message, Module, ReceiveOptions, Trace, Value,
+    Context, Destination, Endpoint, Field, Message, Module, ReceiveOptions, Trace, Value, exit_code,
 };
-use pub_stomp::mock::MockBroker;
 use pub_stomp::StompModule;
+use pub_stomp::mock::MockBroker;
 
 fn ctx() -> Context {
     Context {
@@ -273,7 +273,7 @@ mod extensions {
     use std::time::{Duration, Instant};
 
     use pub_core::module::ReceiveOptions;
-    use pub_core::{exit_code, Destination, Message, Session};
+    use pub_core::{Destination, Message, Session, exit_code};
     use pub_stomp::mock::{MockBroker, MockConfig};
 
     fn connect(url: &str) -> pub_core::Result<pub_stomp::StompSession> {
@@ -462,10 +462,12 @@ mod extensions {
         assert_eq!(broker.acks(), 2);
         let sends = broker.frames("SEND");
         assert!(sends.iter().all(|f| f.get("transaction").is_some()));
-        assert!(broker
-            .frames("ACK")
-            .iter()
-            .all(|f| f.get("transaction").is_some()));
+        assert!(
+            broker
+                .frames("ACK")
+                .iter()
+                .all(|f| f.get("transaction").is_some())
+        );
     }
 
     #[test]
@@ -510,9 +512,10 @@ mod extensions {
             .filter(|f| f.get("destination") == Some("/queue/back"))
             .collect();
         assert_eq!(back[2].get("n"), Some("2"));
-        assert!(back
-            .iter()
-            .all(|f| f.get("subscription").is_none() && f.get("redelivered").is_none()));
+        assert!(
+            back.iter()
+                .all(|f| f.get("subscription").is_none() && f.get("redelivered").is_none())
+        );
         assert!(
             back.iter().all(|f| f.get("message-id").is_none()),
             "the broker gives copies new ids"

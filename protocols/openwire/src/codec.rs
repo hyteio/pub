@@ -9,7 +9,7 @@
 //! The codec starts in loose mode — the first WireFormatInfo is always loose —
 //! and the session switches [`OpenWireCodec::encoding`] once negotiation settles.
 
-use pub_core::{bail_kind, Codec, Decoded, Result};
+use pub_core::{Codec, Decoded, Result, bail_kind};
 
 use crate::types::DataStructure;
 use crate::wire::{Encoding, Reader, Writer};

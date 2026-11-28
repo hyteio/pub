@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use pub_core::transport::Stream;
 use pub_core::{Connection, Trace};
-use pub_openwire::primitive::{decode_map, encode_map, Primitive};
+use pub_openwire::primitive::{Primitive, decode_map, encode_map};
 use pub_openwire::types::*;
 use pub_openwire::{DataStructure, OpenWireCodec};
 

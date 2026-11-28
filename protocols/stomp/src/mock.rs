@@ -126,11 +126,11 @@ fn serve(tcp: TcpStream, state: Arc<Mutex<State>>, cfg: MockConfig) -> pub_core:
         let receipt = f.get("receipt").map(str::to_string);
         match f.command.as_str() {
             "CONNECT" | "STOMP" => {
-                if let Some((u, p)) = &creds {
-                    if f.get("login") != Some(u) || f.get("passcode") != Some(p) {
-                        conn.send(&Frame::new("ERROR").header("message", "Bad credentials"))?;
-                        return Ok(());
-                    }
+                if let Some((u, p)) = &creds
+                    && (f.get("login") != Some(u) || f.get("passcode") != Some(p))
+                {
+                    conn.send(&Frame::new("ERROR").header("message", "Bad credentials"))?;
+                    return Ok(());
                 }
                 let mut connected = Frame::new("CONNECTED")
                     .header("version", "1.2")

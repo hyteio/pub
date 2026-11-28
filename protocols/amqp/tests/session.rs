@@ -2,15 +2,15 @@
 
 use std::time::Duration;
 
-use pub_amqp::message::{to_amqp, Body, Prefixes, TextBody};
+use pub_amqp::message::{Body, Prefixes, TextBody, to_amqp};
 use pub_amqp::mock::{MockBroker, MockConfig};
 use pub_amqp::types::Value;
 use pub_amqp::{AmqpModule, AmqpSession};
 use pub_core::message::Property;
 use pub_core::module::{Destination, ReceiveOptions};
 use pub_core::{
-    exit_code, BodyType, Context, Endpoint, Field, Message, Module, Session, Trace,
-    Value as PubValue,
+    BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, Value as PubValue,
+    exit_code,
 };
 
 fn ctx() -> Context {
@@ -296,11 +296,13 @@ fn transactions_hold_sends_and_accepts_until_discharge() {
         Some(pub_amqp::described::Terminus::Coordinator(c)) => Some(c),
         _ => None,
     });
-    assert!(coord
-        .unwrap()
-        .capabilities
-        .unwrap()
-        .contains("amqp:local-transactions"));
+    assert!(
+        coord
+            .unwrap()
+            .capabilities
+            .unwrap()
+            .contains("amqp:local-transactions")
+    );
 
     // A transactional receive whose writer fails rolls back: the message stays.
     let o = ReceiveOptions {

@@ -19,7 +19,7 @@ use pub_core::transport::Stream;
 use pub_core::{Connection, Trace};
 
 use crate::codec::OpenWireCodec;
-use crate::primitive::{decode_map, encode_map, Primitive};
+use crate::primitive::{Primitive, decode_map, encode_map};
 use crate::types::*;
 use crate::wire::Encoding;
 
@@ -375,15 +375,15 @@ impl MockSession {
                 Ok(c) => c,
             };
             let Some(cmd) = cmd else {
-                if let (false, Some(every)) = (self.silent, cfg.keep_alive_every) {
-                    if last_sent.elapsed() >= every {
-                        let id = self.id();
-                        conn.send(&DataStructure::KeepAliveInfo(Box::new(KeepAliveInfo {
-                            command_id: id,
-                            response_required: false,
-                        })))?;
-                        last_sent = Instant::now();
-                    }
+                if let (false, Some(every)) = (self.silent, cfg.keep_alive_every)
+                    && last_sent.elapsed() >= every
+                {
+                    let id = self.id();
+                    conn.send(&DataStructure::KeepAliveInfo(Box::new(KeepAliveInfo {
+                        command_id: id,
+                        response_required: false,
+                    })))?;
+                    last_sent = Instant::now();
                 }
                 continue;
             };
@@ -758,15 +758,15 @@ impl MockSession {
                         }
                     }
                     None => {
-                        if let Some(Some(t)) = c.pull {
-                            if Instant::now() >= t {
-                                c.pull = None;
-                                out.push(MessageDispatch {
-                                    consumer_id: Some(Box::new(c.id.clone())),
-                                    destination: Some(Box::new(c.destination.clone())),
-                                    ..Default::default()
-                                });
-                            }
+                        if let Some(Some(t)) = c.pull
+                            && Instant::now() >= t
+                        {
+                            c.pull = None;
+                            out.push(MessageDispatch {
+                                consumer_id: Some(Box::new(c.id.clone())),
+                                destination: Some(Box::new(c.destination.clone())),
+                                ..Default::default()
+                            });
                         }
                         break;
                     }

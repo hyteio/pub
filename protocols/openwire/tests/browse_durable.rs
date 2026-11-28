@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use pub_core::module::{Destination, ReceiveOptions};
-use pub_core::{exit_code, Context, Endpoint, Message, Module, Session, Trace};
+use pub_core::{Context, Endpoint, Message, Module, Session, Trace, exit_code};
 use pub_openwire::mock::{MockBroker, MockConfig};
 use pub_openwire::primitive::encode_text;
-use pub_openwire::types::{self, kind, DataStructure};
+use pub_openwire::types::{self, DataStructure, kind};
 use pub_openwire::{OpenWireModule, OpenWireSession};
 
 fn connect(url: &str) -> OpenWireSession {
@@ -83,10 +83,12 @@ fn browsing_leaves_the_queue_alone() {
     );
     s.close().unwrap();
     assert_eq!(broker.queued("queue://q").len(), 3);
-    assert!(broker
-        .queued("queue://q")
-        .iter()
-        .all(|m| m.fields.redelivery_counter == 0));
+    assert!(
+        broker
+            .queued("queue://q")
+            .iter()
+            .all(|m| m.fields.redelivery_counter == 0)
+    );
 
     let infos = consumer_infos(&broker);
     assert!(infos[0].browser && infos[1].browser);
@@ -106,9 +108,11 @@ fn browse_edge_cases() {
     let mut s = connect(&broker.url("?jms.prefetchPolicy.queueBrowserPrefetch=7"));
     // An empty queue is an empty answer, not an error.
     let o = opts(None);
-    assert!(bodies(|k| s.browse(&Destination::new("empty"), &o, k))
-        .unwrap()
-        .is_empty());
+    assert!(
+        bodies(|k| s.browse(&Destination::new("empty"), &o, k))
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(consumer_infos(&broker)[0].prefetch_size, 7);
     // Topics can't be browsed.
     let e = bodies(|k| s.browse(&Destination::new("/topic/t"), &o, k)).unwrap_err();
@@ -162,7 +166,7 @@ fn durable_subscriptions() {
     assert_eq!(ci.subscription_name.as_deref(), Some("audit"));
     assert_eq!(ci.client_id.as_deref(), Some("app"));
     assert_eq!(ci.prefetch_size, 1); // follows -n; Java's durable default is 100
-                                     // Java's way: a consumer.subscriptionName destination option.
+    // Java's way: a consumer.subscriptionName destination option.
     bodies(|k| {
         s.receive(
             &Destination::new("topic://news?consumer.subscriptionName=other"),

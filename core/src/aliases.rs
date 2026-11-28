@@ -352,7 +352,10 @@ mod tests {
         assert!(!ep.aliased.contains_key("connect-timeout"));
 
         // [defaults] alias loses to [alias] canonical.
-        let (ep, _) = resolved("a", "[defaults]\nconnectionTimeout = 2500\n[alias \"a\"]\nurl = jv://h\nconnect-timeout = 9s\n");
+        let (ep, _) = resolved(
+            "a",
+            "[defaults]\nconnectionTimeout = 2500\n[alias \"a\"]\nurl = jv://h\nconnect-timeout = 9s\n",
+        );
         assert_eq!(ep.prop("connect-timeout"), Some("9s"));
     }
 
@@ -394,7 +397,9 @@ mod tests {
     fn validation_knows_aliases() {
         let r = registry();
         // A valid alias is not an unknown setting; a bad value is an error.
-        let c = cfg("[alias \"a\"]\nurl = jv://h\nconnectionTimeout = 2500\nsocketBufferSize = huge\nconectionTimeout = 1\n");
+        let c = cfg(
+            "[alias \"a\"]\nurl = jv://h\nconnectionTimeout = 2500\nsocketBufferSize = huge\nconectionTimeout = 1\n",
+        );
         let msgs: Vec<String> = r
             .check_config(&c)
             .iter()
@@ -438,7 +443,9 @@ mod tests {
         assert_eq!(ep.ignored[0].1, "pub sends each message once");
 
         // Known to config checks too; a bare prefix is not a match.
-        let c = cfg("[alias \"a\"]\nurl = jv://h\njms.copyMessageOnSend = whatever\njms.redeliveryPolicy. = 1\n");
+        let c = cfg(
+            "[alias \"a\"]\nurl = jv://h\njms.copyMessageOnSend = whatever\njms.redeliveryPolicy. = 1\n",
+        );
         let msgs: Vec<String> = r
             .check_config(&c)
             .iter()

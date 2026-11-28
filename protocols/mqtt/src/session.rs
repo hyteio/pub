@@ -23,15 +23,15 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use pub_core::error::ErrorKind;
 use pub_core::{
-    bail_kind, err, Codec, Connection, Context, Destination, Endpoint, Message, ReceiveOptions,
-    Result, Session,
+    Codec, Connection, Context, Destination, Endpoint, Message, ReceiveOptions, Result, Session,
+    bail_kind, err,
 };
 
 use crate::codec::{
-    describe_reason, prop, Ack, ConnAck, Connect, MqttCodec, Packet, PropValue, Props, Publish,
-    ReasonProps, Subscribe, Unsubscribe, Will,
+    Ack, ConnAck, Connect, MqttCodec, Packet, PropValue, Props, Publish, ReasonProps, Subscribe,
+    Unsubscribe, Will, describe_reason, prop,
 };
-use crate::codec::{PROTOCOL_LEVEL_311, PROTOCOL_LEVEL_5};
+use crate::codec::{PROTOCOL_LEVEL_5, PROTOCOL_LEVEL_311};
 use crate::mapping;
 
 const DEFAULT_KEEP_ALIVE: Duration = Duration::from_secs(60);
@@ -240,7 +240,7 @@ impl MqttSession {
         let connack = match reply {
             Packet::ConnAck(c) if !v5 && c.reason != 0 => return Err(connack_error_311(c.reason)),
             Packet::ConnAck(c) if c.reason >= 0x80 => {
-                return Err(connack_error(c.reason, &c.props))
+                return Err(connack_error(c.reason, &c.props));
             }
             Packet::ConnAck(c) => c,
             Packet::Disconnect(r) => return Err(connack_error(r.reason, &r.props)),
@@ -415,14 +415,14 @@ impl MqttSession {
                     // Checked only after reading, so a PINGRESP that arrived
                     // while we were busy still counts.
                     let now = Instant::now();
-                    if let (Some(sent), Some(k)) = (self.ping_sent, self.keep_alive) {
-                        if now >= sent + k {
-                            bail_kind!(
-                                Timeout,
-                                "broker did not answer PINGREQ within the keep-alive ({}s)",
-                                k.as_secs()
-                            );
-                        }
+                    if let (Some(sent), Some(k)) = (self.ping_sent, self.keep_alive)
+                        && now >= sent + k
+                    {
+                        bail_kind!(
+                            Timeout,
+                            "broker did not answer PINGREQ within the keep-alive ({}s)",
+                            k.as_secs()
+                        );
                     }
                     if deadline.is_some_and(|d| now >= d) {
                         return Ok(None);
@@ -789,7 +789,10 @@ impl Session for MqttSession {
         match granted.first() {
             Some(&code) if code >= 0x80 && self.level != PROTOCOL_LEVEL_5 => {
                 // 3.1.1 has a single failure code; brokers use it for ACL denials too.
-                bail_kind!(Protocol, "subscription to '{filter}' refused by the broker (0x80 Failure; often: not authorized)");
+                bail_kind!(
+                    Protocol,
+                    "subscription to '{filter}' refused by the broker (0x80 Failure; often: not authorized)"
+                );
             }
             Some(&code) if code >= 0x80 => {
                 let what = format!(
@@ -819,11 +822,11 @@ impl Session for MqttSession {
                 Some(Packet::Publish(p)) => {
                     let (qos, packet_id) = (p.qos, p.packet_id);
                     // A QoS 2 message resent before its PUBREL: already handed on.
-                    if let (2, Some(pid)) = (qos, packet_id) {
-                        if awaiting_rel.contains(&pid) {
-                            self.send_packet(&Packet::PubRec(Ack::new(pid)))?;
-                            continue;
-                        }
+                    if let (2, Some(pid)) = (qos, packet_id)
+                        && awaiting_rel.contains(&pid)
+                    {
+                        self.send_packet(&Packet::PubRec(Ack::new(pid)))?;
+                        continue;
                     }
                     // A persistent session keeps every subscription it ever made;
                     // the broker delivers for all of them.

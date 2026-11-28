@@ -26,11 +26,11 @@ pub fn now_millis() -> i64 {
 }
 
 use crate::config::parse_bool;
-use crate::endpoint::parse_duration;
 use crate::endpoint::Endpoint;
+use crate::endpoint::parse_duration;
 use crate::error::Result;
 use crate::module::Module;
-use crate::settings::{matches_pattern, Issue, Severity};
+use crate::settings::{Issue, Severity, matches_pattern};
 use crate::{bail_kind, err};
 
 /// Protocol-neutral standard message fields.
@@ -335,7 +335,7 @@ impl Value {
                 return Err(format!(
                     "unknown property type '{other}' (use {})",
                     Value::TYPES.join(", ")
-                ))
+                ));
             }
         })
     }
@@ -409,7 +409,10 @@ impl Message {
                 .ok_or_else(|| err!(Config, "message-type must be text or bytes, got '{v}'"))?,
         };
         if t == BodyType::Text && std::str::from_utf8(&self.body).is_err() {
-            bail_kind!(Usage, "message-type = text needs a UTF-8 body; this one isn't (use -O message-type=bytes)");
+            bail_kind!(
+                Usage,
+                "message-type = text needs a UTF-8 body; this one isn't (use -O message-type=bytes)"
+            );
         }
         self.body_type = Some(t);
         Ok(())
@@ -675,11 +678,12 @@ mod tests {
         assert_eq!(m.property("orderId"), Some(&Value::String("42".into())));
 
         assert!(m.apply_header("priority: 11", &[]).is_err());
-        assert!(m
-            .apply_header("message-id: x", &[])
-            .unwrap_err()
-            .to_string()
-            .contains("set by the broker"));
+        assert!(
+            m.apply_header("message-id: x", &[])
+                .unwrap_err()
+                .to_string()
+                .contains("set by the broker")
+        );
         assert!(m.apply_header("nocolon", &[]).is_err());
     }
 

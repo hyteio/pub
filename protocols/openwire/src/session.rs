@@ -30,12 +30,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use pub_core::module::{Destination, DestinationKinds, ReceiveOptions};
-use pub_core::{bail_kind, err, Codec, Connection, Context, Endpoint, Message, Result, Session};
+use pub_core::{Codec, Connection, Context, Endpoint, Message, Result, Session, bail_kind, err};
 
 use crate::codec::OpenWireCodec;
 use crate::consumer::{self, ConsumerSettings};
-use crate::primitive::{decode_map, encode_map, Primitive};
-use crate::producer::{self, destination_text, SendOptions};
+use crate::primitive::{Primitive, decode_map, encode_map};
+use crate::producer::{self, SendOptions, destination_text};
 use crate::types::*;
 use crate::wire::Encoding;
 
@@ -159,11 +159,7 @@ fn get_long(props: &[(String, Primitive)], key: &str) -> Option<i64> {
 
 /// Java's `OpenWireFormat.min`: the smaller positive value; a non-positive one is ignored.
 fn java_min(a: i64, b: i64) -> i64 {
-    if (a < b && a > 0) || b <= 0 {
-        a
-    } else {
-        b
-    }
+    if (a < b && a > 0) || b <= 0 { a } else { b }
 }
 
 /// Negotiate per `OpenWireFormat.renegotiateWireFormat` and `InactivityMonitor`.
@@ -534,7 +530,7 @@ impl OpenWireSession {
                             return Err(broker_error(
                                 "broker closed the connection",
                                 e.exception.as_ref(),
-                            ))
+                            ));
                         }
                         other => return Ok(Some(other)),
                     }
@@ -545,14 +541,13 @@ impl OpenWireSession {
                     let now = Instant::now();
                     if let (true, Some(period)) =
                         (now >= self.monitor_from, self.negotiated.max_inactivity)
+                        && now.duration_since(self.last_read) >= period
                     {
-                        if now.duration_since(self.last_read) >= period {
-                            bail_kind!(
-                                Timeout,
-                                "broker sent nothing for {}ms (wireFormat.maxInactivityDuration); connection presumed dead",
-                                period.as_millis()
-                            );
-                        }
+                        bail_kind!(
+                            Timeout,
+                            "broker sent nothing for {}ms (wireFormat.maxInactivityDuration); connection presumed dead",
+                            period.as_millis()
+                        );
                     }
                     if deadline.is_some_and(|d| now >= d) {
                         return Ok(None);
@@ -584,7 +579,7 @@ impl OpenWireSession {
                     break Err(broker_error(
                         &format!("broker refused {what}"),
                         r.exception.as_ref(),
-                    ))
+                    ));
                 }
                 Some(DataStructure::ProducerAck(_)) => {}
                 Some(other) => {
@@ -693,7 +688,7 @@ impl OpenWireSession {
                         "producer window full ({} of {} bytes unacknowledged; jms.producerWindowSize): the broker is not accepting messages",
                         in_flight,
                         window
-                    ))
+                    ));
                 }
                 Some(DataStructure::ProducerAck(_)) => {}
                 Some(other) => {
@@ -1031,13 +1026,13 @@ impl OpenWireSession {
                     }
                 }
                 received += 1;
-                if let Some(n) = batch.filter(|n| *n > 0) {
-                    if received.is_multiple_of(n) {
-                        Session::commit(self)?;
-                        // Unless that was the last one: no empty transaction to end on.
-                        if opts.count.is_none_or(|c| received < c) {
-                            Session::begin(self)?;
-                        }
+                if let Some(n) = batch.filter(|n| *n > 0)
+                    && received.is_multiple_of(n)
+                {
+                    Session::commit(self)?;
+                    // Unless that was the last one: no empty transaction to end on.
+                    if opts.count.is_none_or(|c| received < c) {
+                        Session::begin(self)?;
                     }
                 }
             }
@@ -1209,10 +1204,10 @@ impl OpenWireSession {
             if !in_tx {
                 self.unconfirmed += 1;
             }
-            if let Some(p) = self.producers.get_mut(key) {
-                if p.window > 0 {
-                    p.in_flight += size;
-                }
+            if let Some(p) = self.producers.get_mut(key)
+                && p.window > 0
+            {
+                p.in_flight += size;
             }
         } else {
             let deadline = self.send_deadline();
@@ -1694,14 +1689,13 @@ impl Session for OpenWireSession {
                 };
                 if let Some(DataStructure::DestinationInfo(info)) =
                     m.fields.data_structure.as_deref()
+                    && let Some(d) = info.destination.as_deref()
                 {
-                    if let Some(d) = info.destination.as_deref() {
-                        let name = destination_text(d);
-                        if info.operation_type == DESTINATION_REMOVE {
-                            found.remove(&name);
-                        } else {
-                            found.insert(name);
-                        }
+                    let name = destination_text(d);
+                    if info.operation_type == DESTINATION_REMOVE {
+                        found.remove(&name);
+                    } else {
+                        found.insert(name);
                     }
                 }
                 // Room for the next advisory.

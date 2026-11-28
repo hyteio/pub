@@ -57,18 +57,26 @@ mod tests {
         assert!(identify(&openwire).unwrap().contains("OpenWire"));
         assert!(identify(&openwire[..8]).unwrap().contains("OpenWire"));
         assert!(identify(b"AMQP\x00\x00\x09\x01").unwrap().contains("0-9-1"));
-        assert!(identify(b"AMQP\x03\x01\x00\x00")
-            .unwrap()
-            .contains("AMQP 1.0"));
-        assert!(identify(b"CONNECTED\nversion:1.2\n")
-            .unwrap()
-            .contains("STOMP"));
-        assert!(identify(b"HTTP/1.1 400 Bad Request")
-            .unwrap()
-            .contains("HTTP"));
-        assert!(identify(&[0x15, 0x03, 0x03, 0x00, 0x02])
-            .unwrap()
-            .contains("TLS"));
+        assert!(
+            identify(b"AMQP\x03\x01\x00\x00")
+                .unwrap()
+                .contains("AMQP 1.0")
+        );
+        assert!(
+            identify(b"CONNECTED\nversion:1.2\n")
+                .unwrap()
+                .contains("STOMP")
+        );
+        assert!(
+            identify(b"HTTP/1.1 400 Bad Request")
+                .unwrap()
+                .contains("HTTP")
+        );
+        assert!(
+            identify(&[0x15, 0x03, 0x03, 0x00, 0x02])
+                .unwrap()
+                .contains("TLS")
+        );
     }
 
     #[test]

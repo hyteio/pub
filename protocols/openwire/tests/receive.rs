@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use pub_core::module::{Destination, ReceiveOptions};
 use pub_core::{
-    exit_code, BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, Value,
+    BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, Value, exit_code,
 };
 use pub_openwire::mock::{MockBroker, MockConfig};
-use pub_openwire::primitive::{encode_map, encode_text, Primitive};
-use pub_openwire::types::{self, kind, DataStructure};
+use pub_openwire::primitive::{Primitive, encode_map, encode_text};
+use pub_openwire::types::{self, DataStructure, kind};
 use pub_openwire::{OpenWireModule, OpenWireSession};
 
 fn ctx() -> Context {
@@ -294,9 +294,11 @@ fn java_messages_map_onto_pubs_model() {
         "original-destination".to_string(),
         "queue://orig".to_string()
     )));
-    assert!(got[1]
-        .protocol
-        .contains(&("message-class".to_string(), "MapMessage".to_string())));
+    assert!(
+        got[1]
+            .protocol
+            .contains(&("message-class".to_string(), "MapMessage".to_string()))
+    );
 }
 
 fn miniz_compress(b: &[u8]) -> Vec<u8> {
@@ -425,8 +427,10 @@ fn a_message_over_max_payload_is_left_alone_not_dead_lettered() {
     let mut s = connect(&broker.url("?max-payload=1k"));
     let e = recv(&mut s, "queue://q", &opts(1)).unwrap_err();
     assert_eq!(exit_code(&e), 2, "{e:#}");
-    assert!(broker
-        .commands("MessageAck")
-        .iter()
-        .all(|c| !matches!(c, DataStructure::MessageAck(a) if a.ack_type == 1)));
+    assert!(
+        broker
+            .commands("MessageAck")
+            .iter()
+            .all(|c| !matches!(c, DataStructure::MessageAck(a) if a.ack_type == 1))
+    );
 }

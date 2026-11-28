@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use pub_core::module::{Destination, DestinationKinds, ReceiveOptions};
-use pub_core::{bail_kind, err, Connection, Context, Endpoint, Message, Result, Session};
+use pub_core::{Connection, Context, Endpoint, Message, Result, Session, bail_kind, err};
 
 use crate::codec::*;
 use crate::message::{self, Target};
@@ -215,7 +215,7 @@ impl RamqpSession {
                     "the broker refused the login",
                     c.reply_code,
                     &c.reply_text,
-                ))
+                ));
             }
             Ok(Frame::Method {
                 method: Method::ConnectionSecure(_),
@@ -230,9 +230,9 @@ impl RamqpSession {
             // Brokers without authentication_failure_close just hang up.
             Err(e) => {
                 return Err(err!(
-                Auth,
-                "the broker closed the connection during login (wrong user or password?): {e:#}"
-            ))
+                    Auth,
+                    "the broker closed the connection during login (wrong user or password?): {e:#}"
+                ));
             }
         };
         // 4096 is the spec's frame-min-size; a broker asking for less is broken.
@@ -284,7 +284,7 @@ impl RamqpSession {
                     &format!("the broker refused vhost '{vhost}'"),
                     c.reply_code,
                     &c.reply_text,
-                ))
+                ));
             }
             other => bail_kind!(Protocol, "expected connection.open-ok, got {other:?}"),
         }
@@ -574,7 +574,10 @@ impl RamqpSession {
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty())
         {
-            bail_kind!(Usage, "AMQP 0-9-1 has no message selectors (bind with a routing key instead: /exchange/NAME/KEY)");
+            bail_kind!(
+                Usage,
+                "AMQP 0-9-1 has no message selectors (bind with a routing key instead: /exchange/NAME/KEY)"
+            );
         }
         if !opts.headers.is_empty() {
             bail_kind!(Usage, "AMQP 0-9-1 subscriptions have no headers");
@@ -601,7 +604,10 @@ impl RamqpSession {
                     arguments: self.queue_arguments(),
                     ..Default::default()
                 }))?;
-                let Method::QueueDeclareOk(ok) = self.expect("queue.declare-ok", |m| matches!(m, Method::QueueDeclareOk(_)))? else {
+                let Method::QueueDeclareOk(ok) = self.expect("queue.declare-ok", |m| {
+                    matches!(m, Method::QueueDeclareOk(_))
+                })?
+                else {
                     unreachable!()
                 };
                 self.send(Method::QueueBind(QueueBind {
@@ -753,11 +759,11 @@ impl RamqpSession {
                     }
                     received += 1;
                     idle_until = idle.map(|d| Instant::now() + d);
-                    if let Some(n) = batch.filter(|n| *n > 0) {
-                        if received.is_multiple_of(n) {
-                            Session::commit(self)?;
-                            Session::begin(self)?;
-                        }
+                    if let Some(n) = batch.filter(|n| *n > 0)
+                        && received.is_multiple_of(n)
+                    {
+                        Session::commit(self)?;
+                        Session::begin(self)?;
                     }
                 }
             }
@@ -893,7 +899,10 @@ impl Session for RamqpSession {
             bail_kind!(Usage, "a transaction is already open");
         }
         if self.confirming {
-            bail_kind!(Usage, "this channel already uses publisher confirms; RabbitMQ can't mix them with transactions");
+            bail_kind!(
+                Usage,
+                "this channel already uses publisher confirms; RabbitMQ can't mix them with transactions"
+            );
         }
         if !self.tx_selected {
             self.send(Method::TxSelect(TxSelect {}))?;

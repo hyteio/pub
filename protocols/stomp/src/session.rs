@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 
 use pub_core::{
-    bail_kind, BodyType, Connection, Context, Destination, Endpoint, Message, ReceiveOptions,
-    Result, Session,
+    BodyType, Connection, Context, Destination, Endpoint, Message, ReceiveOptions, Result, Session,
+    bail_kind,
 };
 
 use crate::codec::{Frame, StompCodec};
@@ -197,14 +197,14 @@ impl StompSession {
             if deadline.is_some_and(|d| now >= d) {
                 return Ok(None);
             }
-            if let Some(every) = self.expect_every {
-                if now.duration_since(self.last_read) >= every * 2 {
-                    bail_kind!(
-                        Timeout,
-                        "the broker sent nothing for {}ms (two heart-beats); connection presumed dead",
-                        (every * 2).as_millis()
-                    );
-                }
+            if let Some(every) = self.expect_every
+                && now.duration_since(self.last_read) >= every * 2
+            {
+                bail_kind!(
+                    Timeout,
+                    "the broker sent nothing for {}ms (two heart-beats); connection presumed dead",
+                    (every * 2).as_millis()
+                );
             }
             if beat_at.is_some_and(|t| now >= t) {
                 self.send(&Frame::heartbeat())?;
@@ -444,11 +444,11 @@ impl StompSession {
                     }
                     received += 1;
                     idle_until = opts.idle.map(|d| Instant::now() + d);
-                    if let Some(n) = batch.filter(|n| *n > 0) {
-                        if received.is_multiple_of(n) {
-                            Session::commit(self)?;
-                            Session::begin(self)?;
-                        }
+                    if let Some(n) = batch.filter(|n| *n > 0)
+                        && received.is_multiple_of(n)
+                    {
+                        Session::commit(self)?;
+                        Session::begin(self)?;
                     }
                 }
                 "ERROR" => bail_kind!(Protocol, "server error: {}", f.error_text()),
@@ -510,7 +510,10 @@ impl Session for StompSession {
         if msg.body_type == Some(BodyType::Text) {
             // No content-length: ActiveMQ and Artemis then create a TextMessage.
             if msg.body.contains(&0) {
-                bail_kind!(Usage, "a text message over STOMP cannot contain NUL bytes (use -O message-type=bytes)");
+                bail_kind!(
+                    Usage,
+                    "a text message over STOMP cannot contain NUL bytes (use -O message-type=bytes)"
+                );
             }
             frame.omit_content_length = true;
         }

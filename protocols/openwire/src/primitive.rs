@@ -4,7 +4,7 @@
 //!
 //! Map: `i32 count` (−1 = null), then per entry `writeUTF name`, `u8 type`, value.
 
-use pub_core::{bail_kind, err, Result};
+use pub_core::{Result, bail_kind, err};
 
 use crate::utf;
 

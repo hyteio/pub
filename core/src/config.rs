@@ -252,10 +252,11 @@ impl Config {
     pub fn subsections(&self, section: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for e in &self.entries {
-            if let Some(sub) = &e.subsection {
-                if e.section.eq_ignore_ascii_case(section) && !out.contains(sub) {
-                    out.push(sub.clone());
-                }
+            if let Some(sub) = &e.subsection
+                && e.section.eq_ignore_ascii_case(section)
+                && !out.contains(sub)
+            {
+                out.push(sub.clone());
             }
         }
         out
@@ -689,10 +690,10 @@ pub fn parse_bool(s: &str) -> Option<bool> {
 
 /// Expand a leading `~/` to the user's home directory.
 pub fn expand_path(p: &str) -> PathBuf {
-    if let Some(rest) = p.strip_prefix("~/") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(rest);
-        }
+    if let Some(rest) = p.strip_prefix("~/")
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        return PathBuf::from(home).join(rest);
     }
     PathBuf::from(p)
 }
@@ -887,10 +888,12 @@ mod tests {
             "[core \"config\"]\nmax-depth = 0\n",
         )
         .unwrap();
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("max-depth (0)"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("max-depth (0)")
+        );
 
         fs::write(
             dir.path().join("config"),
@@ -903,7 +906,9 @@ mod tests {
     #[test]
     fn format_limits() {
         let err = |t: &str| parse(t, Path::new("t")).unwrap_err().to_string();
-        assert!(err(&format!("[s]\nk = {}\n", "v".repeat(MAX_LINE_LEN))).contains("line is longer"));
+        assert!(
+            err(&format!("[s]\nk = {}\n", "v".repeat(MAX_LINE_LEN))).contains("line is longer")
+        );
         assert!(err("[s]\nk = a\u{1}b\n").contains("control character U+0001"));
         assert!(err("[s]\nk = a\rb\n").contains("control character U+000D"));
         assert!(
@@ -913,11 +918,13 @@ mod tests {
             err(&format!("[s]\nk = {}\n", "v".repeat(MAX_VALUE_LEN + 1)))
                 .contains("value of 'k' is longer")
         );
-        assert!(err(&format!(
-            "[alias \"{}\"]\n",
-            "a".repeat(MAX_SUBSECTION_LEN + 1)
-        ))
-        .contains("section name is longer"));
+        assert!(
+            err(&format!(
+                "[alias \"{}\"]\n",
+                "a".repeat(MAX_SUBSECTION_LEN + 1)
+            ))
+            .contains("section name is longer")
+        );
         assert!(parse("[s]\nk = a\tb\r\n", Path::new("t")).is_ok()); // tab and CRLF are fine
     }
 
@@ -952,10 +959,12 @@ mod tests {
             format!("{}# {}\n", alias("big"), "x".repeat(40)),
         )
         .unwrap();
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("max-file-size (40 bytes)"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("max-file-size (40 bytes)")
+        );
         fs::remove_file(d.join("big.conf")).unwrap();
 
         fs::write(
@@ -963,10 +972,12 @@ mod tests {
             "[core \"config\"]\nmax-total-size = 100\n",
         )
         .unwrap();
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("max-total-size (100 bytes)"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("max-total-size (100 bytes)")
+        );
 
         // The default 64 KiB file limit also applies to the main config.
         fs::write(
@@ -974,10 +985,12 @@ mod tests {
             format!("# {}\n", "x".repeat(70 * 1024)),
         )
         .unwrap();
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("max-file-size"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("max-file-size")
+        );
     }
 
     #[test]
@@ -1020,10 +1033,12 @@ mod tests {
         mode(&d.join("a.conf"), 0o644);
 
         mode(&d, 0o777);
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("writable by everyone"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("writable by everyone")
+        );
 
         // The main config may relax the check for config.d...
         fs::write(
@@ -1034,10 +1049,12 @@ mod tests {
         assert!(Config::load_from(dir.path()).is_ok());
         // ...but not for itself or the home directory.
         mode(&dir.path().join("config"), 0o666);
-        assert!(Config::load_from(dir.path())
-            .unwrap_err()
-            .to_string()
-            .contains("config is writable by everyone"));
+        assert!(
+            Config::load_from(dir.path())
+                .unwrap_err()
+                .to_string()
+                .contains("config is writable by everyone")
+        );
         mode(&dir.path().join("config"), 0o644);
         mode(dir.path(), 0o775);
         assert!(Config::load_from(dir.path()).is_err());

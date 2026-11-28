@@ -246,9 +246,11 @@ fn alias_lifecycle() {
         "[alias \"hand\"]\n\turl = stomp://h\n",
     )
     .unwrap();
-    assert!(!run(home.path(), &["alias", "rm", "hand"], None)
-        .status
-        .success());
+    assert!(
+        !run(home.path(), &["alias", "rm", "hand"], None)
+            .status
+            .success()
+    );
 
     ok(&run(home.path(), &["alias", "rm", "mq"], None));
     assert!(!home.path().join("config.d/mq.conf").exists());
@@ -497,10 +499,12 @@ fn module_limits_follow_strict_mode() {
     assert!(stderr(&out).contains("warning:"), "{}", stderr(&out));
     let frame = broker.frames("SEND").pop().unwrap();
     assert_eq!(frame.get("n"), Some("5"));
-    assert!(frame
-        .headers
-        .iter()
-        .all(|(k, _)| !k.to_lowercase().contains("delay")));
+    assert!(
+        frame
+            .headers
+            .iter()
+            .all(|(k, _)| !k.to_lowercase().contains("delay"))
+    );
 }
 
 #[cfg(unix)]
@@ -857,10 +861,11 @@ fn message_type_layers_and_protocol_mapping() {
         None,
     ));
     match mqtt.packets("PUBLISH").last().unwrap() {
-        pub_mqtt::Packet::Publish(p) => assert!(p
-            .props
-            .num(pub_mqtt::codec::prop::PAYLOAD_FORMAT_INDICATOR)
-            .is_none()),
+        pub_mqtt::Packet::Publish(p) => assert!(
+            p.props
+                .num(pub_mqtt::codec::prop::PAYLOAD_FORMAT_INDICATOR)
+                .is_none()
+        ),
         other => panic!("{other:?}"),
     }
 
@@ -953,7 +958,7 @@ fn message_type_layers_and_protocol_mapping() {
 #[test]
 fn openwire_send() {
     use pub_openwire::mock::{MockBroker as AmqBroker, MockConfig};
-    use pub_openwire::primitive::{decode_map, decode_text, Primitive};
+    use pub_openwire::primitive::{Primitive, decode_map, decode_text};
     use pub_openwire::producer::destination_text;
     use pub_openwire::types::kind;
     let home = tempfile::tempdir().unwrap();
@@ -1190,7 +1195,7 @@ fn openwire_receive() {
 #[test]
 fn json_capture_and_replay() {
     use pub_openwire::mock::{MockBroker as AmqBroker, MockConfig};
-    use pub_openwire::primitive::{decode_map, Primitive};
+    use pub_openwire::primitive::{Primitive, decode_map};
     use pub_openwire::producer::destination_text;
     let home = tempfile::tempdir().unwrap();
     let a = AmqBroker::start(MockConfig::default());
@@ -1307,7 +1312,7 @@ fn json_capture_and_replay() {
     );
     assert_eq!(got[1].fields.content.as_deref(), Some(&[0u8, 1, 255][..]));
     assert!(!props.iter().any(|(k, _)| k == "__AMQ_CID"), "{props:?}"); // provider-only
-                                                                        // A new identity: not the captured message-id or timestamp.
+    // A new identity: not the captured message-id or timestamp.
     let id = |m: &pub_openwire::types::Message| {
         pub_openwire::consumer::message_id_string(m.fields.message_id.as_deref().unwrap()).unwrap()
     };
@@ -2053,7 +2058,16 @@ fn openwire_ping_with_java_style_settings() {
     assert!(!err.contains("s3cret"), "{err}");
 
     // A pasted ActiveMQ URI query with Java units (ms) and a transport option alias.
-    ok(&run(home.path(), &["ping", &format!("{url}?jms.userName=app&jms.password=s3cret&connectionTimeout=3000&jms.closeTimeout=2000")], None));
+    ok(&run(
+        home.path(),
+        &[
+            "ping",
+            &format!(
+                "{url}?jms.userName=app&jms.password=s3cret&connectionTimeout=3000&jms.closeTimeout=2000"
+            ),
+        ],
+        None,
+    ));
 
     // Wrong password: the broker's SecurityException becomes exit 67.
     let o = run(home.path(), &["ping", &url, "-u", "app:nope"], None);

@@ -6,7 +6,7 @@
 //! u16 channel, u32 size, payload, u8 0xCE
 //! ```
 
-use pub_core::{bail_kind, Codec, Decoded, Result};
+use pub_core::{Codec, Decoded, Result, bail_kind};
 
 use crate::wire::{FieldValue, Reader, Table, Writer};
 

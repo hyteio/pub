@@ -4,7 +4,7 @@
 //! generated Java marshallers). Each structure is declared once; the same
 //! declaration drives loose and tight encoding through [`Field`].
 
-use pub_core::{bail_kind, Result};
+use pub_core::{Result, bail_kind};
 
 use crate::wire::{Field, Reader, Writer};
 
@@ -264,7 +264,7 @@ pub enum DataStructure {
 
 /// `(variant, type id)` pairs, in one place.
 macro_rules! dispatch {
-    ($self:ident, $inner:ident => $e:expr) => {
+    ($self:ident, $inner:ident => $e:expr_2021) => {
         match $self {
             DataStructure::WireFormatInfo($inner) => $e,
             DataStructure::BrokerInfo($inner) => $e,

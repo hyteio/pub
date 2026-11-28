@@ -1,7 +1,7 @@
 //! AMQP 0-9-1 field encodings (spec section 4.2.5, with RabbitMQ's errata for
 //! field tables) and a reader/writer that packs consecutive bits.
 
-use pub_core::{bail_kind, err, Result};
+use pub_core::{Result, bail_kind, err};
 
 /// A field-table value. Type tags are RabbitMQ's (its errata differ from the
 /// 0-9-1 spec for `s` and others; every client follows RabbitMQ).

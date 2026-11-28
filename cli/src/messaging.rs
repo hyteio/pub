@@ -8,15 +8,15 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pub_core::endpoint::parse_duration;
-use pub_core::format::{FormatContext, Record, DEFAULT_FORMAT};
-use pub_core::limits::{self, check_len, Limits, MAX_DESTINATION, MAX_HEADER_NAME, MAX_SELECTOR};
+use pub_core::format::{DEFAULT_FORMAT, FormatContext, Record};
+use pub_core::limits::{self, Limits, MAX_DESTINATION, MAX_HEADER_NAME, MAX_SELECTOR, check_len};
 use pub_core::message::check_message;
 use pub_core::module::{Destination, DestinationKinds};
 use pub_core::payload::{open_input, parse_header, parse_kv, read_input};
-use pub_core::strategy::{StrategyContext, DEFAULT_STRATEGY};
+use pub_core::strategy::{DEFAULT_STRATEGY, StrategyContext};
 use pub_core::{
-    bail_kind, err, Config, Context, Endpoint, Field, Module, ReceiveOptions, Registry, Result,
-    Session, Trace, Verb,
+    Config, Context, Endpoint, Field, Module, ReceiveOptions, Registry, Result, Session, Trace,
+    Verb, bail_kind, err,
 };
 
 use crate::cli::{

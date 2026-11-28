@@ -18,7 +18,7 @@ use crate::endpoint::Endpoint;
 use crate::limits::Limits;
 use crate::message::Message;
 use crate::settings::Setting;
-use crate::{bail_kind, err, Result};
+use crate::{Result, bail_kind, err};
 
 /// The default format: bodies only.
 pub const DEFAULT_FORMAT: &str = "raw";
@@ -244,8 +244,10 @@ mod tests {
         assert_eq!(records[0].message.body, b"payload");
         let big = RawFormat.reader(Box::new(Cursor::new(vec![0u8; 9])), &ctx(&ep));
         assert!(big.err().unwrap().to_string().contains("max-payload"));
-        assert!(TextFormat
-            .reader(Box::new(Cursor::new(Vec::new())), &ctx(&ep))
-            .is_err());
+        assert!(
+            TextFormat
+                .reader(Box::new(Cursor::new(Vec::new())), &ctx(&ep))
+                .is_err()
+        );
     }
 }

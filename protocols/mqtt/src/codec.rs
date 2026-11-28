@@ -10,7 +10,7 @@
 //! with 3.1.1, anything only MQTT 5 can express (properties, reason codes) is
 //! refused on encode and never expected on decode.
 
-use pub_core::{bail_kind, err, Codec, Decoded, Result};
+use pub_core::{Codec, Decoded, Result, bail_kind, err};
 
 pub const PROTOCOL_LEVEL_5: u8 = 5;
 /// MQTT 3.1.1: no properties, no reason codes on acknowledgements, no AUTH.
@@ -1310,7 +1310,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             out,
-            [0x10, 13, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 60, 0, 1, b'c']
+            [
+                0x10, 13, 0, 4, b'M', b'Q', b'T', b'T', 4, 0x02, 0, 60, 0, 1, b'c'
+            ]
         );
     }
 
@@ -1337,8 +1339,8 @@ mod tests {
             e.to_string().contains("message properties need MQTT 5"),
             "{e}"
         );
-        assert!(c
-            .encode(
+        assert!(
+            c.encode(
                 &Packet::PubAck(Ack {
                     packet_id: 1,
                     reason: 0x10,
@@ -1346,9 +1348,10 @@ mod tests {
                 }),
                 &mut out
             )
-            .is_err());
-        assert!(c
-            .encode(
+            .is_err()
+        );
+        assert!(
+            c.encode(
                 &Packet::Subscribe(Subscribe {
                     packet_id: 1,
                     props: Props::default(),
@@ -1356,25 +1359,29 @@ mod tests {
                 }),
                 &mut out
             )
-            .is_err());
-        assert!(c
-            .encode(&Packet::Auth(ReasonProps::default()), &mut out)
-            .is_err());
+            .is_err()
+        );
+        assert!(
+            c.encode(&Packet::Auth(ReasonProps::default()), &mut out)
+                .is_err()
+        );
         let pw_only = Connect {
             password: Some(b"x".to_vec()),
             ..Default::default()
         };
-        assert!(c
-            .encode(&Packet::Connect(pw_only), &mut out)
-            .unwrap_err()
-            .to_string()
-            .contains("needs a username"));
+        assert!(
+            c.encode(&Packet::Connect(pw_only), &mut out)
+                .unwrap_err()
+                .to_string()
+                .contains("needs a username")
+        );
         // On decode, a 3.1.1 ack longer than its packet id is malformed; AUTH does not exist.
         assert!(c.decode(&[0x40, 0x03, 0, 1, 0]).is_err());
-        assert!(c
-            .decode(&[0xF0, 0x00])
-            .unwrap_err()
-            .to_string()
-            .contains("reserved packet type 15"));
+        assert!(
+            c.decode(&[0xF0, 0x00])
+                .unwrap_err()
+                .to_string()
+                .contains("reserved packet type 15")
+        );
     }
 }

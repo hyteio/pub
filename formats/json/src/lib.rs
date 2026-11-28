@@ -27,12 +27,12 @@ use std::collections::VecDeque;
 use std::io::{self, BufReader, Read, Write};
 use std::rc::Rc;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use pub_core::format::{write_error, Format, FormatContext, MessageWriter, Record, RecordReader};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use pub_core::format::{Format, FormatContext, MessageWriter, Record, RecordReader, write_error};
 use pub_core::message::{FieldKind, Property};
 use pub_core::payload::is_printable;
-use pub_core::{bail_kind, err, BodyType, Field, Message, Result, Setting, SettingType, Value};
+use pub_core::{BodyType, Field, Message, Result, Setting, SettingType, Value, bail_kind, err};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value as Json};
 
@@ -308,7 +308,10 @@ pub fn from_json(doc: &Json) -> Result<Record> {
         match key.as_str() {
             "pub" => {
                 if v.as_u64() != Some(VERSION) {
-                    bail_kind!(Usage, "unsupported pub document version {v} (this pub reads version {VERSION})");
+                    bail_kind!(
+                        Usage,
+                        "unsupported pub document version {v} (this pub reads version {VERSION})"
+                    );
                 }
             }
             "destination" => {
@@ -320,15 +323,20 @@ pub fn from_json(doc: &Json) -> Result<Record> {
             }
             "fields" => {
                 for (name, fv) in object(v, "fields")? {
-                    let f = Field::lookup(name)
-                        .ok_or_else(|| err!(Usage, "unknown field '{name}' (see pub help fields)"))?;
-                    let mut raw = scalar_text(fv)
-                        .ok_or_else(|| err!(Usage, "field '{name}' must be a string, number or boolean"))?;
+                    let f = Field::lookup(name).ok_or_else(|| {
+                        err!(Usage, "unknown field '{name}' (see pub help fields)")
+                    })?;
+                    let mut raw = scalar_text(fv).ok_or_else(|| {
+                        err!(Usage, "field '{name}' must be a string, number or boolean")
+                    })?;
                     // Durations are written as milliseconds; a string uses the
                     // usual syntax ("30s"), where a bare number means seconds.
                     if f.info().kind == FieldKind::Duration && fv.is_number() {
                         let ms = fv.as_u64().ok_or_else(|| {
-                            err!(Usage, "field '{name}' as a number is whole milliseconds, got {fv}")
+                            err!(
+                                Usage,
+                                "field '{name}' as a number is whole milliseconds, got {fv}"
+                            )
                         })?;
                         raw = format!("{ms}ms");
                     }
@@ -476,7 +484,7 @@ impl Iterator for JsonReader {
                         Usage,
                         "invalid JSON after message {}: {e}",
                         self.index
-                    )))
+                    )));
                 }
             };
             self.used.set(0);

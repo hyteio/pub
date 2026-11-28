@@ -11,10 +11,10 @@
 //! - with the `administrative` header strategy, a document's `message-id`,
 //!   `timestamp` and `expiration` are sent as they are (exact replay).
 
-use pub_core::{bail_kind, err, Endpoint, Field, Message, Result, Value};
+use pub_core::{Endpoint, Field, Message, Result, Value, bail_kind, err};
 
-use crate::primitive::{encode_map, encode_text, Primitive};
-use crate::types::{self, kind, DataStructure, MessageFields};
+use crate::primitive::{Primitive, encode_map, encode_text};
+use crate::types::{self, DataStructure, MessageFields, kind};
 
 /// Java's `ActiveMQMessage.DEFAULT_PRIORITY`.
 pub const DEFAULT_PRIORITY: u8 = 4;
@@ -368,8 +368,8 @@ pub fn message_id_text(producer: &types::ProducerId, sequence: i64) -> String {
 mod tests {
     use super::*;
     use crate::primitive::{decode_map, decode_text};
-    use pub_core::message::Property;
     use pub_core::BodyType;
+    use pub_core::message::Property;
 
     fn dest(ds: &DataStructure) -> String {
         destination_text(ds)

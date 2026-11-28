@@ -4,12 +4,12 @@ use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
 use crate::endpoint::Endpoint;
-use crate::error::{kind_of, Error, Result};
-use crate::limits::{human, Limits};
+use crate::error::{Error, Result, kind_of};
+use crate::limits::{Limits, human};
 use crate::module::SchemeInfo;
 use crate::sniff;
 use crate::trace::Trace;
-use crate::transport::{self, describe_timeout, SocketOptions, Stream};
+use crate::transport::{self, SocketOptions, Stream, describe_timeout};
 use crate::{bail_kind, err};
 
 /// Bytes a frame's header may add to `max-frame-size` while it is buffered.

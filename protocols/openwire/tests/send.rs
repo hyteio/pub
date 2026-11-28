@@ -2,9 +2,9 @@
 //! sync/async rules, the producer window and refusals.
 
 use pub_core::module::Destination;
-use pub_core::{exit_code, BodyType, Context, Endpoint, Field, Message, Module, Session, Trace};
+use pub_core::{BodyType, Context, Endpoint, Field, Message, Module, Session, Trace, exit_code};
 use pub_openwire::mock::{MockBroker, MockConfig};
-use pub_openwire::primitive::{decode_map, decode_text, Primitive};
+use pub_openwire::primitive::{Primitive, decode_map, decode_text};
 use pub_openwire::producer::destination_text;
 use pub_openwire::types::kind;
 use pub_openwire::{DataStructure, OpenWireModule, OpenWireSession};

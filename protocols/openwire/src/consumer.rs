@@ -13,11 +13,11 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pub_core::message::Property;
-use pub_core::{bail_kind, err, BodyType, Endpoint, Field, Result, Value};
+use pub_core::{BodyType, Endpoint, Field, Result, Value, bail_kind, err};
 
-use crate::primitive::{decode_map, decode_text, Primitive};
+use crate::primitive::{Primitive, decode_map, decode_text};
 use crate::producer::destination_text;
-use crate::types::{self, kind, DataStructure};
+use crate::types::{self, DataStructure, kind};
 
 /// Java's `ActiveMQPrefetchPolicy` defaults.
 pub const QUEUE_PREFETCH: i32 = 1000;
@@ -175,7 +175,9 @@ pub fn apply_consumer_options(
                     bail_kind!(Usage, "{key} cannot be negative");
                 }
             }
-            "maximumpendingmessagelimit" => info.maximum_pending_message_limit = parse_num(key, value)?,
+            "maximumpendingmessagelimit" => {
+                info.maximum_pending_message_limit = parse_num(key, value)?
+            }
             "dispatchasync" => info.dispatch_async = parse_bool(key, value)?,
             "selector" => info.selector = Some(value.clone()),
             "nolocal" => info.no_local = parse_bool(key, value)?,
@@ -228,8 +230,8 @@ pub fn message_id_string(ds: &DataStructure) -> Option<String> {
 /// Java sender deflates a BytesMessage's whole backing buffer, and Artemis
 /// re-deflates bodies without finishing the stream.
 fn inflate(data: &[u8], limit: usize, stop_at_limit: bool) -> Result<Vec<u8>> {
-    use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
     use miniz_oxide::inflate::TINFLStatus;
+    use miniz_oxide::inflate::core::{DecompressorOxide, decompress, inflate_flags};
     let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
         | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
     let mut state = DecompressorOxide::new();
@@ -426,7 +428,7 @@ pub fn to_pub_message(
 mod tests {
     use super::*;
     use crate::primitive::{encode_map, encode_text};
-    use crate::producer::{build_message, parse_destination, SendOptions};
+    use crate::producer::{SendOptions, build_message, parse_destination};
 
     const MAX: usize = 1 << 20;
 

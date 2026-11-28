@@ -18,9 +18,9 @@
 //! content type that is valid UTF-8, is text; everything else is bytes.
 
 use pub_core::message::Property;
-use pub_core::{bail_kind, err, BodyType, Field as PubField, Message, Result, Value as PubValue};
+use pub_core::{BodyType, Field as PubField, Message, Result, Value as PubValue, bail_kind, err};
 
-use crate::described::{section, Field, Header, Map, Properties, Symbol, Timestamp};
+use crate::described::{Field, Header, Map, Properties, Symbol, Timestamp, section};
 use crate::types::Value;
 
 /// `x-opt-jms-msg-type` values (Qpid JMS / ActiveMQ).
@@ -397,7 +397,22 @@ pub fn id_text(v: &Value) -> String {
         Value::Ulong(n) => n.to_string(),
         Value::Uuid(u) => format!(
             "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-            u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
+            u[0],
+            u[1],
+            u[2],
+            u[3],
+            u[4],
+            u[5],
+            u[6],
+            u[7],
+            u[8],
+            u[9],
+            u[10],
+            u[11],
+            u[12],
+            u[13],
+            u[14],
+            u[15]
         ),
         Value::Binary(b) => b.iter().map(|x| format!("{x:02x}")).collect(),
         other => format!("{other:?}"),
@@ -730,10 +745,11 @@ mod tests {
             (Some("7"), Some("true"))
         );
         assert_eq!(m.property("n"), Some(&PubValue::Int(5)));
-        assert!(m
-            .protocol
-            .iter()
-            .any(|(k, v)| k == "x-opt-jms-msg-type" && v == "5"));
+        assert!(
+            m.protocol
+                .iter()
+                .any(|(k, v)| k == "x-opt-jms-msg-type" && v == "5")
+        );
     }
 
     #[test]
@@ -774,10 +790,11 @@ mod tests {
             BodyType::Bytes
         );
         let map = from_amqp(&with(Body::Value(Value::Map(vec![])), None)).unwrap();
-        assert!(map
-            .protocol
-            .iter()
-            .any(|(k, v)| k == "body-section" && v == "amqp-value map"));
+        assert!(
+            map.protocol
+                .iter()
+                .any(|(k, v)| k == "body-section" && v == "amqp-value map")
+        );
         // Multiple data sections are one body.
         assert_eq!(
             from_amqp(&with(

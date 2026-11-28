@@ -26,9 +26,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
 use pub_core::module::{Destination, ReceiveOptions};
-use pub_core::{bail_kind, err, Connection, Context, Endpoint, Message, Result, Session};
+use pub_core::{Connection, Context, Endpoint, Message, Result, Session, bail_kind, err};
 
-use crate::codec::{AmqpCodec, Frame, Performative, SaslFrame, PROTOCOL_AMQP, PROTOCOL_SASL};
+use crate::codec::{AmqpCodec, Frame, PROTOCOL_AMQP, PROTOCOL_SASL, Performative, SaslFrame};
 use crate::described::*;
 use crate::message::{self, AmqpMessage, Body, Prefixes, TextBody};
 use crate::types::Value;
@@ -146,7 +146,10 @@ impl AmqpSession {
 
         // 1. SASL.
         conn.send(&Frame::Header(PROTOCOL_SASL))?;
-        match conn.recv_reply("SASL header").context("waiting for the broker's protocol header")? {
+        match conn
+            .recv_reply("SASL header")
+            .context("waiting for the broker's protocol header")?
+        {
             Frame::Header(PROTOCOL_SASL) => {}
             Frame::Header(other) => bail_kind!(
                 Protocol,
@@ -245,7 +248,7 @@ impl AmqpSession {
                 return Err(amqp_error(
                     "the broker refused the connection",
                     c.error.as_ref(),
-                ))
+                ));
             }
             other => bail_kind!(Protocol, "expected open, got {other:?}"),
         };
@@ -355,14 +358,14 @@ impl AmqpSession {
         }
         loop {
             let now = Instant::now();
-            if let Some(limit) = self.silence_limit {
-                if now.duration_since(self.last_read) >= limit {
-                    bail_kind!(
-                        Timeout,
-                        "the broker sent nothing for {}ms (idle-timeout); connection presumed dead",
-                        limit.as_millis()
-                    );
-                }
+            if let Some(limit) = self.silence_limit
+                && now.duration_since(self.last_read) >= limit
+            {
+                bail_kind!(
+                    Timeout,
+                    "the broker sent nothing for {}ms (idle-timeout); connection presumed dead",
+                    limit.as_millis()
+                );
             }
             let beat_at = self.heartbeat_every.map(|e| self.last_sent + e);
             let silent_at = self.silence_limit.map(|l| self.last_read + l);
@@ -433,13 +436,13 @@ impl AmqpSession {
         self.remote_incoming_window = their_next_incoming
             .wrapping_add(f.incoming_window)
             .wrapping_sub(self.next_outgoing_id);
-        if let Some(handle) = f.handle {
-            if let Some(s) = self.senders.values_mut().find(|s| s.handle == handle) {
-                let their_count = f.delivery_count.unwrap_or(s.delivery_count);
-                s.credit = their_count
-                    .wrapping_add(f.link_credit.unwrap_or(0))
-                    .wrapping_sub(s.delivery_count);
-            }
+        if let Some(handle) = f.handle
+            && let Some(s) = self.senders.values_mut().find(|s| s.handle == handle)
+        {
+            let their_count = f.delivery_count.unwrap_or(s.delivery_count);
+            s.credit = their_count
+                .wrapping_add(f.link_credit.unwrap_or(0))
+                .wrapping_sub(s.delivery_count);
         }
     }
 
@@ -599,7 +602,7 @@ impl AmqpSession {
                     break Err(err!(
                         Timeout,
                         "the broker gave no credit to send to {key} (it may be full or refusing producers)"
-                    ))
+                    ));
                 }
                 Some((Performative::Flow(_), _)) => {}
                 Some(other) => {
@@ -1346,11 +1349,11 @@ impl AmqpSession {
                         }
                         received += 1;
                         idle_until = opts.idle.map(|d| Instant::now() + d);
-                        if let Some(n) = batch.filter(|n| *n > 0) {
-                            if received.is_multiple_of(n) {
-                                Session::commit(self)?;
-                                Session::begin(self)?;
-                            }
+                        if let Some(n) = batch.filter(|n| *n > 0)
+                            && received.is_multiple_of(n)
+                        {
+                            Session::commit(self)?;
+                            Session::begin(self)?;
                         }
                         if browse {
                             // A batch used up by messages gets no drain answer: ask again.
@@ -1475,10 +1478,12 @@ mod tests {
             .unwrap(),
             "ANONYMOUS"
         );
-        assert!(choose_mechanism(
-            &ep("amqp://h?sasl-mechanisms=SCRAM-SHA-256"),
-            &offered(&["SCRAM-SHA-256"])
-        )
-        .is_err());
+        assert!(
+            choose_mechanism(
+                &ep("amqp://h?sasl-mechanisms=SCRAM-SHA-256"),
+                &offered(&["SCRAM-SHA-256"])
+            )
+            .is_err()
+        );
     }
 }

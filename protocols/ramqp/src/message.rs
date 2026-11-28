@@ -16,7 +16,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pub_core::message::Property;
-use pub_core::{bail_kind, err, BodyType, Field, Message, Result, Value};
+use pub_core::{BodyType, Field, Message, Result, Value, bail_kind, err};
 
 use crate::codec::BasicProperties;
 use crate::wire::{FieldValue, Table};
@@ -55,10 +55,10 @@ impl Target {
         } else {
             Target::Queue(name.strip_prefix('/').unwrap_or(name).to_string())
         };
-        if let Target::Queue(q) = &t {
-            if q.is_empty() {
-                bail_kind!(Usage, "empty queue name in '{name}'");
-            }
+        if let Target::Queue(q) = &t
+            && q.is_empty()
+        {
+            bail_kind!(Usage, "empty queue name in '{name}'");
         }
         Ok(t)
     }
@@ -347,9 +347,10 @@ mod tests {
         assert_eq!(back.field(Field::CorrelationId), Some("c-1"));
         assert_eq!(back.field(Field::Redelivered), Some("true"));
         assert_eq!(back.property("n"), Some(&Value::Int(5)));
-        assert!(back
-            .protocol
-            .contains(&("routing-key".into(), "orders".into())));
+        assert!(
+            back.protocol
+                .contains(&("routing-key".into(), "orders".into()))
+        );
 
         let bytes = to_properties(&Message::new(vec![0u8, 255]), None).unwrap();
         assert_eq!(bytes.content_type, None);

@@ -184,27 +184,35 @@ mod tests {
         m.set_property("a", Value::String("1234".into()));
         assert!(check_message(&m, &limits).is_ok());
         m.set_property("b", Value::String("12345".into()));
-        assert!(check_message(&m, &limits)
-            .unwrap_err()
-            .to_string()
-            .contains("value of 'b' is 5 bytes"));
+        assert!(
+            check_message(&m, &limits)
+                .unwrap_err()
+                .to_string()
+                .contains("value of 'b' is 5 bytes")
+        );
         m.set_property("b", Value::String("1".into()));
         m.set_property("c", Value::String("1".into()));
-        assert!(check_message(&m, &limits)
-            .unwrap_err()
-            .to_string()
-            .contains("3 headers"));
+        assert!(
+            check_message(&m, &limits)
+                .unwrap_err()
+                .to_string()
+                .contains("3 headers")
+        );
         let mut m = Message::new("abcd");
-        assert!(check_message(&m, &limits)
-            .unwrap_err()
-            .to_string()
-            .contains("max-payload"));
+        assert!(
+            check_message(&m, &limits)
+                .unwrap_err()
+                .to_string()
+                .contains("max-payload")
+        );
         m.body.clear();
         m.set_property(&"n".repeat(300), Value::Int(1));
-        assert!(check_message(&m, &limits)
-            .unwrap_err()
-            .to_string()
-            .contains("header name"));
+        assert!(
+            check_message(&m, &limits)
+                .unwrap_err()
+                .to_string()
+                .contains("header name")
+        );
         assert_eq!(human(64 << 20), "64 MiB");
         assert_eq!(human(1000), "1000 bytes");
     }

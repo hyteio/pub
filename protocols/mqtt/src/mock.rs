@@ -21,7 +21,7 @@ use pub_core::{Connection, Trace};
 
 use crate::codec::PROTOCOL_LEVEL_5;
 use crate::codec::{
-    prop, Ack, ConnAck, MqttCodec, Packet, PropValue, Props, Publish, ReasonProps, SubAck,
+    Ack, ConnAck, MqttCodec, Packet, PropValue, Props, Publish, ReasonProps, SubAck, prop,
 };
 use crate::mapping::topic_matches;
 use std::collections::HashMap as Map;
@@ -231,26 +231,25 @@ fn serve(
                     // Speak whichever version the client asked for.
                     conn.codec.version = c.protocol_level;
                     v5 = c.protocol_level == PROTOCOL_LEVEL_5;
-                    if let Some((u, pw)) = &cfg.credentials {
-                        if c.username.as_deref() != Some(u)
-                            || c.password.as_deref() != Some(pw.as_bytes())
-                        {
-                            let nack = if v5 {
-                                ConnAck {
-                                    session_present: false,
-                                    reason: 0x86,
-                                    props: reason("bad credentials"),
-                                }
-                            } else {
-                                ConnAck {
-                                    session_present: false,
-                                    reason: 4,
-                                    props: Props::default(),
-                                }
-                            };
-                            conn.send(&Packet::ConnAck(nack))?;
-                            return Ok(());
-                        }
+                    if let Some((u, pw)) = &cfg.credentials
+                        && (c.username.as_deref() != Some(u)
+                            || c.password.as_deref() != Some(pw.as_bytes()))
+                    {
+                        let nack = if v5 {
+                            ConnAck {
+                                session_present: false,
+                                reason: 0x86,
+                                props: reason("bad credentials"),
+                            }
+                        } else {
+                            ConnAck {
+                                session_present: false,
+                                reason: 4,
+                                props: Props::default(),
+                            }
+                        };
+                        conn.send(&Packet::ConnAck(nack))?;
+                        return Ok(());
                     }
                     if let Some(w) = &c.will {
                         state.lock().unwrap().wills.insert(

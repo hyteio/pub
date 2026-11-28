@@ -12,7 +12,7 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pub_core::module::{Destination, ReceiveOptions};
-use pub_core::{bail_kind, err, Endpoint, Message, Result};
+use pub_core::{Endpoint, Message, Result, bail_kind, err};
 
 use super::{AmqpSession, Sender};
 use crate::described::*;

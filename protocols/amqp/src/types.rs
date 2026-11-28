@@ -4,7 +4,7 @@
 //! `smalluint`, `str8`, `list8`, ...), as the spec recommends. Decoding is
 //! bounded: compound sizes must fit the input and nesting is limited.
 
-use pub_core::{bail_kind, err, Result};
+use pub_core::{Result, bail_kind, err};
 
 /// Deepest nesting of lists, maps, arrays and described values accepted.
 const MAX_DEPTH: usize = 32;

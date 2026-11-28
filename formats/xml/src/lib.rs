@@ -40,12 +40,12 @@ use std::cell::Cell;
 use std::io::{self, BufReader, Read, Write};
 use std::rc::Rc;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use pub_core::format::{write_error, Format, FormatContext, MessageWriter, Record, RecordReader};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use pub_core::format::{Format, FormatContext, MessageWriter, Record, RecordReader, write_error};
 use pub_core::message::{FieldKind, Property};
 use pub_core::payload::is_printable;
-use pub_core::{bail_kind, err, BodyType, Field, Message, Result, Value};
+use pub_core::{BodyType, Field, Message, Result, Value, bail_kind, err};
 use quick_xml::events::{BytesStart, Event};
 
 /// The document version written as `<messages version="1">`.
@@ -308,8 +308,9 @@ fn from_elem(e: &Elem) -> Result<Record> {
                 for f in c.children_named("field")? {
                     f.check_attrs(&["name", "encoding"])?;
                     let name = f.name_attr()?;
-                    let field = Field::lookup(name)
-                        .ok_or_else(|| err!(Usage, "unknown field '{name}' (see pub help fields)"))?;
+                    let field = Field::lookup(name).ok_or_else(|| {
+                        err!(Usage, "unknown field '{name}' (see pub help fields)")
+                    })?;
                     msg.set_field(field, &f.value()?)?;
                 }
             }
@@ -358,7 +359,8 @@ fn from_elem(e: &Elem) -> Result<Record> {
                         .map_err(|e| err!(Usage, "<body>: invalid base64: {e}"))?,
                     Some(other) => bail_kind!(Usage, "<body>: unknown encoding '{other}'"),
                 };
-                if msg.body_type == Some(BodyType::Text) && std::str::from_utf8(&msg.body).is_err() {
+                if msg.body_type == Some(BodyType::Text) && std::str::from_utf8(&msg.body).is_err()
+                {
                     bail_kind!(Usage, "body type is text but the content is not UTF-8");
                 }
             }
@@ -517,10 +519,13 @@ impl XmlReader {
                 {
                     let root = self.elem_from_start(&s)?;
                     root.check_attrs(&["version"])?;
-                    if let Some(v) = root.attr("version") {
-                        if v != VERSION {
-                            bail_kind!(Usage, "unsupported pub document version {v} (this pub reads version {VERSION})");
-                        }
+                    if let Some(v) = root.attr("version")
+                        && v != VERSION
+                    {
+                        bail_kind!(
+                            Usage,
+                            "unsupported pub document version {v} (this pub reads version {VERSION})"
+                        );
                     }
                     if !empty {
                         self.state = ReadState::InMessages;

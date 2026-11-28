@@ -18,7 +18,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-use crate::config::{parse_bool, Config};
+use crate::config::{Config, parse_bool};
 use crate::error::Result;
 use crate::{bail_kind, err};
 
@@ -494,12 +494,14 @@ mod tests {
             "{e}"
         );
         // Public TLS files are not mode-checked.
-        assert!(read_checked(
-            &file(dir.path(), "c", 0o644, "c"),
-            "cert",
-            &FilePolicy::TLS_PUBLIC
-        )
-        .is_ok());
+        assert!(
+            read_checked(
+                &file(dir.path(), "c", 0o644, "c"),
+                "cert",
+                &FilePolicy::TLS_PUBLIC
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -528,10 +530,12 @@ mod tests {
                 .contains("empty")
         );
         assert!(read_secret_file(&dir.path().join("missing"), "f", &p).is_err());
-        assert!(read_secret_file(dir.path(), "f", &p)
-            .unwrap_err()
-            .to_string()
-            .contains("not a regular file"));
+        assert!(
+            read_secret_file(dir.path(), "f", &p)
+                .unwrap_err()
+                .to_string()
+                .contains("not a regular file")
+        );
     }
 
     #[test]

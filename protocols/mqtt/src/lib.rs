@@ -7,8 +7,8 @@ pub mod mapping;
 pub mod session;
 
 use pub_core::{
-    bail_kind, Context, Endpoint, Field, MessageCapabilities, Module, Result, SchemeInfo, Session,
-    Setting, SettingType, Verb,
+    Context, Endpoint, Field, MessageCapabilities, Module, Result, SchemeInfo, Session, Setting,
+    SettingType, Verb, bail_kind,
 };
 
 pub use codec::{MqttCodec, Packet};

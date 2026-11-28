@@ -31,7 +31,7 @@ use rustls::{
 use crate::config::expand_path;
 use crate::endpoint::Endpoint;
 use crate::error::Result;
-use crate::secrets::{read_checked, FilePolicies, FilePolicy};
+use crate::secrets::{FilePolicies, FilePolicy, read_checked};
 use crate::trace::Trace;
 use crate::{bail_kind, err};
 
@@ -811,10 +811,12 @@ mod tests {
             let _ = spiffe_id_of(&CertificateDer::from(bad));
         }
         assert!(spiffe_id_of(&CertificateDer::from(vec![])).is_err());
-        assert!(spiffe_id_of(&CertificateDer::from(vec![
-            0x30, 0x84, 0xff, 0xff, 0xff, 0xff
-        ]))
-        .is_err());
+        assert!(
+            spiffe_id_of(&CertificateDer::from(vec![
+                0x30, 0x84, 0xff, 0xff, 0xff, 0xff
+            ]))
+            .is_err()
+        );
     }
 
     #[test]
@@ -893,16 +895,20 @@ mod tests {
             &ca,
             vec![SanType::DnsName("broker.example.org".try_into().unwrap())],
         );
-        assert!(check(&verifier(&ca, "spiffe://example.org/*"), &dns_only)
-            .unwrap_err()
-            .contains("no URI SAN"));
+        assert!(
+            check(&verifier(&ca, "spiffe://example.org/*"), &dns_only)
+                .unwrap_err()
+                .contains("no URI SAN")
+        );
         let two = leaf(
             &ca,
             vec![uri("spiffe://example.org/a"), uri("spiffe://example.org/b")],
         );
-        assert!(check(&verifier(&ca, "spiffe://example.org/*"), &two)
-            .unwrap_err()
-            .contains("exactly one URI SAN"));
+        assert!(
+            check(&verifier(&ca, "spiffe://example.org/*"), &two)
+                .unwrap_err()
+                .contains("exactly one URI SAN")
+        );
     }
 
     #[test]
@@ -927,9 +933,11 @@ mod tests {
     fn tls_setting_parsers() {
         assert_eq!(TlsVersion::parse("TLSv1.2"), Ok(TlsVersion::V1_2));
         assert_eq!(TlsVersion::parse("1.3"), Ok(TlsVersion::V1_3));
-        assert!(TlsVersion::parse("1.1")
-            .unwrap_err()
-            .contains("not supported"));
+        assert!(
+            TlsVersion::parse("1.1")
+                .unwrap_err()
+                .contains("not supported")
+        );
         assert_eq!(TlsVersion::default(), TlsVersion::V1_3);
 
         let suites =
@@ -938,18 +946,22 @@ mod tests {
             cipher_suite_name(&suites[0]),
             "TLS13_CHACHA20_POLY1305_SHA256"
         );
-        assert!(parse_cipher_suites("RC4-MD5")
-            .unwrap_err()
-            .contains("supported: TLS13_"));
+        assert!(
+            parse_cipher_suites("RC4-MD5")
+                .unwrap_err()
+                .contains("supported: TLS13_")
+        );
 
         let groups = parse_groups("P-256, x25519").unwrap();
         assert_eq!(
             groups.iter().map(|g| group_name(*g)).collect::<Vec<_>>(),
             ["secp256r1", "X25519"]
         );
-        assert!(parse_groups("X25519MLKEM768")
-            .unwrap_err()
-            .contains("unknown key exchange group"));
+        assert!(
+            parse_groups("X25519MLKEM768")
+                .unwrap_err()
+                .contains("unknown key exchange group")
+        );
     }
 
     /// A one-connection rustls server; returns its port and a CA file that trusts it.

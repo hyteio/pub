@@ -133,8 +133,8 @@ pub fn builtin() -> Vec<Box<dyn HeaderStrategy>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::Property;
     use crate::Value;
+    use crate::message::Property;
 
     fn captured() -> Message {
         let mut m = Message::new("x");

@@ -4,7 +4,7 @@ mod diag;
 mod messaging;
 
 use clap::Parser;
-use pub_core::{exit_code, Registry};
+use pub_core::{Registry, exit_code};
 
 use cli::{Cli, Cmd};
 

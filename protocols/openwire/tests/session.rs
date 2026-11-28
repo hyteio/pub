@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use pub_core::{exit_code, Context, Endpoint, Module, Trace};
+use pub_core::{Context, Endpoint, Module, Trace, exit_code};
 use pub_openwire::mock::{MockBroker, MockConfig};
 use pub_openwire::{DataStructure, OpenWireModule, OpenWireSession};
 

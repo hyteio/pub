@@ -19,7 +19,7 @@
 use pub_core::message::Property;
 use pub_core::{BodyType, Field, Message, Value};
 
-use crate::codec::{prop, PropValue, Props, Publish};
+use crate::codec::{PropValue, Props, Publish, prop};
 
 /// Standard fields this module can send.
 pub const SEND_FIELDS: &[Field] = &[
@@ -175,9 +175,10 @@ mod tests {
         assert_eq!(back.field(Field::CorrelationId), Some("c-1"));
         assert_eq!(back.property("n"), Some(&Value::String("5".into())));
         assert!(back.protocol.contains(&("qos".into(), "1".into())));
-        assert!(back
-            .protocol
-            .contains(&("message-expiry-interval".into(), "2".into())));
+        assert!(
+            back.protocol
+                .contains(&("message-expiry-interval".into(), "2".into()))
+        );
     }
 
     #[test]

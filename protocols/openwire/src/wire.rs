@@ -13,7 +13,7 @@
 //!
 //! A field's Rust type selects its encoding through [`Field`].
 
-use pub_core::{bail_kind, err, Result};
+use pub_core::{Result, bail_kind, err};
 
 use crate::types::{BrokerError, DataStructure, StackFrame};
 use crate::utf;
@@ -630,14 +630,18 @@ mod tests {
 
     #[test]
     fn readers_reject_truncated_input() {
-        assert!(Reader::new(LOOSE, &[1, 0, 5, b'a'])
-            .unwrap()
-            .string()
-            .is_err());
-        assert!(Reader::new(LOOSE, &[1, 0xFF, 0xFF, 0xFF, 0xFF])
-            .unwrap()
-            .bytes()
-            .is_err());
+        assert!(
+            Reader::new(LOOSE, &[1, 0, 5, b'a'])
+                .unwrap()
+                .string()
+                .is_err()
+        );
+        assert!(
+            Reader::new(LOOSE, &[1, 0xFF, 0xFF, 0xFF, 0xFF])
+                .unwrap()
+                .bytes()
+                .is_err()
+        );
         assert!(Reader::new(TIGHT, &[3, 0]).is_err());
         let mut r = Reader::new(TIGHT, &[0]).unwrap();
         assert!(r.bool().is_err());

@@ -8,7 +8,7 @@ use pub_core::config::{is_secret_key, quote_value, section_header};
 use pub_core::message::FIELDS;
 use pub_core::payload::parse_kv;
 use pub_core::{
-    bail_kind, err, Config, Endpoint, Module, Registry, Result, Setting, Severity, Verb,
+    Config, Endpoint, Module, Registry, Result, Setting, Severity, Verb, bail_kind, err,
 };
 
 use crate::cli::{AliasCmd, ConfigCmd};
@@ -710,7 +710,9 @@ fn settings(registry: &Registry, module: Option<&str>) -> Result<()> {
         );
         println!();
     }
-    println!("Alias sections also take 'url' (required). Durations: 10s, 500ms, 2m (0 = none). Sizes: 65536, 256k, 4m.");
+    println!(
+        "Alias sections also take 'url' (required). Durations: 10s, 500ms, 2m (0 = none). Sizes: 65536, 256k, 4m."
+    );
     Ok(())
 }
 
@@ -763,7 +765,9 @@ fn headers(registry: &Registry, module: Option<&str>) -> Result<()> {
     }
     println!();
     println!("-H NAME: VALUE  sets a field above (by name or alias), else a String property.");
-    println!("-P NAME[:TYPE]=VALUE  always sets a property; TYPE is string, bool, byte, short, int, long, float or double.");
+    println!(
+        "-P NAME[:TYPE]=VALUE  always sets a property; TYPE is string, bool, byte, short, int, long, float or double."
+    );
     for m in &mods {
         if !m.typed_properties() {
             println!("{}: properties are sent as strings.", m.name());

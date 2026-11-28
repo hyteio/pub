@@ -1,7 +1,7 @@
 //! Reporting settings issues found by the schema checks.
 
 use pub_core::settings::apply_strict;
-use pub_core::{bail_kind, Issue, Result, Severity};
+use pub_core::{Issue, Result, Severity, bail_kind};
 
 pub const STRICT_HINT: &str =
     "strict mode: warnings are errors; to only warn, set `strict = false` under [core \"config\"]";

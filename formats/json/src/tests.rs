@@ -1,8 +1,8 @@
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
-use pub_core::limits::Limits;
 use pub_core::Endpoint;
+use pub_core::limits::Limits;
 use serde_json::json;
 
 use super::*;
@@ -41,8 +41,8 @@ fn write_all(msgs: &[Message], query: &str) -> String {
         w.write(m).unwrap();
     }
     w.finish().unwrap();
-    let s = String::from_utf8(out.0.lock().unwrap().clone()).unwrap();
-    s
+
+    String::from_utf8(out.0.lock().unwrap().clone()).unwrap()
 }
 
 fn read_all(input: &str) -> Result<Vec<Record>> {

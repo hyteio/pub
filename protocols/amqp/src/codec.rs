@@ -12,7 +12,7 @@
 //!
 //! A frame with no body is an empty frame: a heartbeat.
 
-use pub_core::{bail_kind, Codec, Decoded, Result};
+use pub_core::{Codec, Decoded, Result, bail_kind};
 
 use crate::described::*;
 use crate::types::Value;
@@ -327,9 +327,11 @@ mod tests {
     #[test]
     fn refuses_what_it_should() {
         assert!(AmqpCodec::default().decode(b"HTTP/1.1 400").is_err());
-        assert!(AmqpCodec::default()
-            .decode(b"AMQP\x00\x00\x09\x01")
-            .is_err()); // 0-9-1
+        assert!(
+            AmqpCodec::default()
+                .decode(b"AMQP\x00\x00\x09\x01")
+                .is_err()
+        ); // 0-9-1
         let mut c = AmqpCodec {
             expect_header: false,
             max_frame: 100,

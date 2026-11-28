@@ -7,9 +7,9 @@
 
 use std::fmt;
 
-use crate::aliases::{find_alias, find_inert, SettingAlias};
-use crate::config::{expand_path, parse_bool, Config};
-use crate::endpoint::{parse_duration, parse_size, Endpoint, Source};
+use crate::aliases::{SettingAlias, find_alias, find_inert};
+use crate::config::{Config, expand_path, parse_bool};
+use crate::endpoint::{Endpoint, Source, parse_duration, parse_size};
 use crate::module::{Destination, DestinationOption, Module, Registry, Verb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +83,7 @@ impl SettingType {
                 };
             }
             SettingType::TlsCipherSuites => {
-                return crate::tls::parse_cipher_suites(value).map(|_| ())
+                return crate::tls::parse_cipher_suites(value).map(|_| ());
             }
             SettingType::TlsGroups => return crate::tls::parse_groups(value).map(|_| ()),
             SettingType::Path => {
@@ -229,9 +229,24 @@ pub const CORE_SETTINGS: &[Setting] = &[
         Some("64m"),
         "largest frame accepted from the server; larger ones are a protocol error",
     ),
-    s("max-payload", Size, Some("64m"), "largest message body read from -d, -f or stdin"),
-    s("max-headers", Count, Some("256"), "most headers + properties per message (and subscription headers)"),
-    s("max-header-value", Size, Some("64k"), "largest header or property value"),
+    s(
+        "max-payload",
+        Size,
+        Some("64m"),
+        "largest message body read from -d, -f or stdin",
+    ),
+    s(
+        "max-headers",
+        Count,
+        Some("256"),
+        "most headers + properties per message (and subscription headers)",
+    ),
+    s(
+        "max-header-value",
+        Size,
+        Some("64k"),
+        "largest header or property value",
+    ),
     s(
         "connect-timeout",
         Duration,
@@ -282,7 +297,12 @@ pub const CORE_SETTINGS: &[Setting] = &[
         Some("1.3"),
         "lowest TLS version to accept (1.2 or 1.3); set 1.2 per host for older brokers",
     ),
-    s("tls-max-version", TlsVersion, Some("1.3"), "highest TLS version to offer"),
+    s(
+        "tls-max-version",
+        TlsVersion,
+        Some("1.3"),
+        "highest TLS version to offer",
+    ),
     s(
         "tls-cipher-suites",
         TlsCipherSuites,
@@ -391,9 +411,24 @@ pub const CONFIG_SECTION: &[Setting] = &[
         Some("true"),
         "refuse config.d files/dirs writable by group or others, or not owned by you or root (main config only; PUB_CHECK_PERMISSIONS=false skips all)",
     ),
-    s("max-files", Count, Some("1024"), "most config files under config.d (main config only)"),
-    s("max-file-size", Size, Some("64k"), "largest config file (main config only)"),
-    s("max-total-size", Size, Some("4m"), "most bytes of configuration in total (main config only)"),
+    s(
+        "max-files",
+        Count,
+        Some("1024"),
+        "most config files under config.d (main config only)",
+    ),
+    s(
+        "max-file-size",
+        Size,
+        Some("64k"),
+        "largest config file (main config only)",
+    ),
+    s(
+        "max-total-size",
+        Size,
+        Some("4m"),
+        "most bytes of configuration in total (main config only)",
+    ),
 ];
 
 /// `[core "config"]` keys that govern how config.d itself is read, so only the
@@ -666,91 +701,89 @@ impl Registry {
         };
 
         for e in &cfg.entries {
-            let (known, scope): (Vec<&Setting>, String) =
-                match (e.section.as_str(), e.subsection.as_deref()) {
-                    ("core", None) => {
-                        if e.key == "default-scheme" && self.lookup(&e.value).is_err() {
-                            push(
-                                Severity::Error,
-                                e,
-                                format!("default-scheme: no module handles '{}'", e.value),
-                            );
-                            continue;
-                        }
-                        (core_section.clone(), "[core]".into())
+            let (known, scope): (Vec<&Setting>, String) = match (
+                e.section.as_str(),
+                e.subsection.as_deref(),
+            ) {
+                ("core", None) => {
+                    if e.key == "default-scheme" && self.lookup(&e.value).is_err() {
+                        push(
+                            Severity::Error,
+                            e,
+                            format!("default-scheme: no module handles '{}'", e.value),
+                        );
+                        continue;
                     }
-                    ("core", Some("config")) => {
-                        if MAIN_CONFIG_ONLY.contains(&e.key.as_str())
-                            && e.origin != cfg.config_file()
-                        {
-                            push(
-                                Severity::Warning,
-                                e,
-                                format!(
+                    (core_section.clone(), "[core]".into())
+                }
+                ("core", Some("config")) => {
+                    if MAIN_CONFIG_ONLY.contains(&e.key.as_str()) && e.origin != cfg.config_file() {
+                        push(
+                            Severity::Warning,
+                            e,
+                            format!(
                                 "core.config.{} is only read from {}; this setting has no effect",
                                 e.key,
                                 cfg.config_file().display()
                             ),
-                            );
-                            continue;
-                        }
-                        (config_section.clone(), "[core \"config\"]".into())
-                    }
-                    ("defaults", None) => (everything.clone(), "[defaults]".into()),
-                    ("module", Some(name)) => match self.module_named(name) {
-                        Some(m) => (self.settings_for(m), format!("[module \"{name}\"]")),
-                        None => {
-                            let names: Vec<&str> = self.modules().map(|m| m.name()).collect();
-                            push(
-                                Severity::Warning,
-                                e,
-                                format!(
-                                    "[module \"{name}\"]: no module named '{name}' (available: {})",
-                                    names.join(", ")
-                                ),
-                            );
-                            continue;
-                        }
-                    },
-                    ("protocol", Some(scheme)) => {
-                        if self.lookup(scheme).is_err() {
-                            push(
-                                Severity::Warning,
-                                e,
-                                format!("[protocol \"{scheme}\"]: no module handles '{scheme}'"),
-                            );
-                            continue;
-                        }
-                        self.settings_for_scheme(scheme)
-                    }
-                    ("alias", Some(name)) => {
-                        if e.key == "url" {
-                            match Endpoint::parse(&e.value) {
-                                Err(err) => {
-                                    push(Severity::Error, e, format!("alias '{name}': {err}"))
-                                }
-                                Ok(ep) => {
-                                    if let Err(err) = self.lookup(&ep.scheme) {
-                                        push(Severity::Error, e, format!("alias '{name}': {err}"));
-                                    }
-                                }
-                            }
-                            continue;
-                        }
-                        let scheme = cfg
-                            .get("alias", Some(name), "url")
-                            .and_then(|u| Endpoint::parse(u).ok())
-                            .map(|ep| ep.scheme)
-                            .unwrap_or_default();
-                        let (known, module) = self.settings_for_scheme(&scheme);
-                        (known, format!("alias '{name}' ({module})"))
-                    }
-                    (section, sub) => {
-                        let header = crate::config::section_header(section, sub);
-                        push(Severity::Warning, e, format!("unknown section {header}"));
+                        );
                         continue;
                     }
-                };
+                    (config_section.clone(), "[core \"config\"]".into())
+                }
+                ("defaults", None) => (everything.clone(), "[defaults]".into()),
+                ("module", Some(name)) => match self.module_named(name) {
+                    Some(m) => (self.settings_for(m), format!("[module \"{name}\"]")),
+                    None => {
+                        let names: Vec<&str> = self.modules().map(|m| m.name()).collect();
+                        push(
+                            Severity::Warning,
+                            e,
+                            format!(
+                                "[module \"{name}\"]: no module named '{name}' (available: {})",
+                                names.join(", ")
+                            ),
+                        );
+                        continue;
+                    }
+                },
+                ("protocol", Some(scheme)) => {
+                    if self.lookup(scheme).is_err() {
+                        push(
+                            Severity::Warning,
+                            e,
+                            format!("[protocol \"{scheme}\"]: no module handles '{scheme}'"),
+                        );
+                        continue;
+                    }
+                    self.settings_for_scheme(scheme)
+                }
+                ("alias", Some(name)) => {
+                    if e.key == "url" {
+                        match Endpoint::parse(&e.value) {
+                            Err(err) => push(Severity::Error, e, format!("alias '{name}': {err}")),
+                            Ok(ep) => {
+                                if let Err(err) = self.lookup(&ep.scheme) {
+                                    push(Severity::Error, e, format!("alias '{name}': {err}"));
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let scheme = cfg
+                        .get("alias", Some(name), "url")
+                        .and_then(|u| Endpoint::parse(u).ok())
+                        .map(|ep| ep.scheme)
+                        .unwrap_or_default();
+                    let (known, module) = self.settings_for_scheme(&scheme);
+                    (known, format!("alias '{name}' ({module})"))
+                }
+                (section, sub) => {
+                    let header = crate::config::section_header(section, sub);
+                    push(Severity::Warning, e, format!("unknown section {header}"));
+                    continue;
+                }
+            };
             match find(&known, &e.key) {
                 Some(setting) => {
                     if let Err(why) = setting.ty.check(&e.value) {
@@ -847,15 +880,15 @@ impl Registry {
         }
 
         for name in cfg.subsections("alias") {
-            if cfg.get("alias", Some(&name), "url").is_none() {
-                if let Some(e) = cfg.section_entries("alias", Some(&name)).first() {
-                    let e = (*e).clone();
-                    issues.push(Issue {
-                        severity: Severity::Error,
-                        location: format!("{}:{}", e.origin.display(), e.line),
-                        message: format!("alias '{name}' has no 'url'"),
-                    });
-                }
+            if cfg.get("alias", Some(&name), "url").is_none()
+                && let Some(e) = cfg.section_entries("alias", Some(&name)).first()
+            {
+                let e = (*e).clone();
+                issues.push(Issue {
+                    severity: Severity::Error,
+                    location: format!("{}:{}", e.origin.display(), e.line),
+                    message: format!("alias '{name}' has no 'url'"),
+                });
             }
         }
         issues
@@ -876,19 +909,23 @@ mod tests {
         assert!(Bool.check("yes").is_ok());
         assert!(Bool.check("maybe").is_err());
         assert!(Duration.check("250ms").is_ok());
-        assert!(Duration
-            .check("soon")
-            .unwrap_err()
-            .contains("expected a duration"));
+        assert!(
+            Duration
+                .check("soon")
+                .unwrap_err()
+                .contains("expected a duration")
+        );
         assert!(Size.check("4m").is_ok());
         assert!(Count.check("-1").is_err());
-        assert!(Path
-            .check("/definitely/not/here.pem")
-            .unwrap_err()
-            .contains("file not found"));
-        assert!(Path
-            .check(&format!("{}/src/settings.rs", env!("CARGO_MANIFEST_DIR")))
-            .is_ok());
+        assert!(
+            Path.check("/definitely/not/here.pem")
+                .unwrap_err()
+                .contains("file not found")
+        );
+        assert!(
+            Path.check(&format!("{}/src/settings.rs", env!("CARGO_MANIFEST_DIR")))
+                .is_ok()
+        );
     }
 
     #[test]

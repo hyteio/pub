@@ -69,7 +69,12 @@ const fn setting(
 }
 
 const SETTINGS: &[Setting] = &[
-    setting("client-id", SettingType::Text, None, "JMS client ID (jms.clientID); default: generated per connection"),
+    setting(
+        "client-id",
+        SettingType::Text,
+        None,
+        "JMS client ID (jms.clientID); default: generated per connection",
+    ),
     setting(
         "client-id-prefix",
         SettingType::Text,
@@ -112,7 +117,12 @@ const SETTINGS: &[Setting] = &[
         Some("0"),
         "ms to wait for the broker to accept the connection (0 = receive-timeout)",
     ),
-    setting("jms.closeTimeout", SettingType::Count, Some("15000"), "ms to wait for the broker to acknowledge close"),
+    setting(
+        "jms.closeTimeout",
+        SettingType::Count,
+        Some("15000"),
+        "ms to wait for the broker to acknowledge close",
+    ),
     setting(
         "broker-type",
         // `classic` is the name 1.0.0 and 1.0.1 used for `activemq`.
@@ -168,8 +178,18 @@ const SETTINGS: &[Setting] = &[
         None,
         "prefetch for queues and topics (0 = pull one message at a time)",
     ),
-    setting("jms.prefetchPolicy.queuePrefetch", SettingType::Count, None, "queue prefetch (Java default 1000)"),
-    setting("jms.prefetchPolicy.topicPrefetch", SettingType::Count, None, "topic prefetch (Java default 32767)"),
+    setting(
+        "jms.prefetchPolicy.queuePrefetch",
+        SettingType::Count,
+        None,
+        "queue prefetch (Java default 1000)",
+    ),
+    setting(
+        "jms.prefetchPolicy.topicPrefetch",
+        SettingType::Count,
+        None,
+        "topic prefetch (Java default 32767)",
+    ),
     setting(
         "jms.prefetchPolicy.durableTopicPrefetch",
         SettingType::Count,
@@ -188,8 +208,18 @@ const SETTINGS: &[Setting] = &[
         Some("0"),
         "messages a slow topic consumer may fall behind before the broker discards old ones (0 = no limit)",
     ),
-    setting("jms.dispatchAsync", SettingType::Bool, Some("true"), "ask the broker to dispatch asynchronously"),
-    setting("jms.exclusiveConsumer", SettingType::Bool, Some("false"), "ask to be the queue's only consumer"),
+    setting(
+        "jms.dispatchAsync",
+        SettingType::Bool,
+        Some("true"),
+        "ask the broker to dispatch asynchronously",
+    ),
+    setting(
+        "jms.exclusiveConsumer",
+        SettingType::Bool,
+        Some("false"),
+        "ask to be the queue's only consumer",
+    ),
     setting(
         "jms.useRetroactiveConsumer",
         SettingType::Bool,

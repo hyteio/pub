@@ -7,7 +7,7 @@
 //! NUL), so messages from non-Java clients decode too. Writing still produces
 //! modified UTF-8, which today's Java clients require (see docs/src/development/backlog.md).
 
-use pub_core::{bail_kind, Result};
+use pub_core::{Result, bail_kind};
 
 /// Encode a string; the caller writes the length prefix (u16 or i32).
 pub fn encode(s: &str) -> Vec<u8> {

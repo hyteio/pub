@@ -2,7 +2,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pub_core::{
-    exit_code, Context, Destination, Endpoint, Field, Message, Module, ReceiveOptions, Trace, Value,
+    Context, Destination, Endpoint, Field, Message, Module, ReceiveOptions, Trace, Value, exit_code,
 };
 use pub_mqtt::mock::{MockBroker, MockConfig};
 use pub_mqtt::{MqttModule, Packet};
@@ -131,7 +131,7 @@ fn publish_and_subscribe_at_each_qos() {
     assert!(!broker.packets("PUBACK").is_empty());
     assert!(!broker.packets("PUBREL").is_empty()); // from the publisher
     assert!(!broker.packets("PUBREC").is_empty()); // from the subscriber
-                                                   // The subscriber can return before the mock has logged its final PUBCOMP.
+    // The subscriber can return before the mock has logged its final PUBCOMP.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while broker.packets("PUBCOMP").is_empty() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -590,9 +590,10 @@ fn topic_aliases_both_ways() {
         .map(|m| m.field(Field::Destination).unwrap().to_string())
         .collect();
     assert_eq!(names, ["t/a", "t/a", "t/b", "t/c"]);
-    assert!(got
-        .iter()
-        .all(|m| m.protocol.iter().all(|(k, _)| k != "topic-alias")));
+    assert!(
+        got.iter()
+            .all(|m| m.protocol.iter().all(|(k, _)| k != "topic-alias"))
+    );
 
     // topic-aliases=false sends names; topic-alias-maximum=0 tells the broker not to alias.
     let quiet = MockBroker::start(MockConfig {

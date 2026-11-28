@@ -5,7 +5,7 @@
 //! conversion. Encoding drops trailing nulls (the spec allows it), decoding
 //! accepts short lists, and mandatory fields that are missing are errors.
 
-use pub_core::{bail_kind, err, Result};
+use pub_core::{Result, bail_kind, err};
 
 use crate::types::Value;
 

@@ -20,7 +20,7 @@ use std::time::Duration;
 use pub_core::transport::Stream;
 use pub_core::{Connection, Trace};
 
-use crate::codec::{AmqpCodec, Frame, Performative, SaslFrame, PROTOCOL_AMQP, PROTOCOL_SASL};
+use crate::codec::{AmqpCodec, Frame, PROTOCOL_AMQP, PROTOCOL_SASL, Performative, SaslFrame};
 use crate::described::*;
 use crate::message::AmqpMessage;
 use crate::types::Value;

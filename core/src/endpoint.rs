@@ -22,9 +22,9 @@ use std::time::Duration;
 use percent_encoding::percent_decode_str;
 use url::{Host, Url};
 
-use crate::config::{expand_path, parse_bool, Config};
+use crate::config::{Config, expand_path, parse_bool};
 use crate::error::Result;
-use crate::secrets::{read_secret_file, FilePolicies};
+use crate::secrets::{FilePolicies, read_secret_file};
 use crate::{bail_kind, err};
 
 /// Where a setting's value came from, for error messages.
@@ -519,10 +519,10 @@ pub fn redact_userinfo(s: &str) -> String {
         let authority_end = s[start..]
             .find(['/', '?', '#'])
             .map_or(s.len(), |i| start + i);
-        if let Some(at) = s[start..authority_end].rfind('@').map(|i| start + i) {
-            if let Some(colon) = s[start..at].find(':').map(|i| start + i) {
-                out = format!("{}:****{}", &s[..colon], &s[at..]);
-            }
+        if let Some(at) = s[start..authority_end].rfind('@').map(|i| start + i)
+            && let Some(colon) = s[start..at].find(':').map(|i| start + i)
+        {
+            out = format!("{}:****{}", &s[..colon], &s[at..]);
         }
     }
     let Some(q) = out.find('?') else {
@@ -671,7 +671,9 @@ mod tests {
 
     #[test]
     fn query_after_alias_overrides_alias_settings() {
-        let c = cfg("[alias \"jms\"]\nurl = stomp://h:1/queue?vhost=a&receipts=false\nreceive-timeout = 10s\n");
+        let c = cfg(
+            "[alias \"jms\"]\nurl = stomp://h:1/queue?vhost=a&receipts=false\nreceive-timeout = 10s\n",
+        );
         let ep = Endpoint::resolve("jms/orders?receive-timeout=2s&vhost=b", &c).unwrap();
         assert_eq!(ep.path, "/queue/orders");
         assert_eq!(ep.prop("receive-timeout"), Some("2s"));

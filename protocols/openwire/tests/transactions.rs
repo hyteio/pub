@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use pub_core::module::{Destination, ReceiveOptions};
-use pub_core::{exit_code, Context, Endpoint, Message, Module, Session, Trace};
+use pub_core::{Context, Endpoint, Message, Module, Session, Trace, exit_code};
 use pub_openwire::consumer::message_id_string;
 use pub_openwire::mock::{MockBroker, MockConfig};
-use pub_openwire::primitive::{encode_map, encode_text, Primitive};
-use pub_openwire::types::{self, kind, DataStructure};
+use pub_openwire::primitive::{Primitive, encode_map, encode_text};
+use pub_openwire::types::{self, DataStructure, kind};
 use pub_openwire::{OpenWireModule, OpenWireSession};
 
 fn connect(url: &str) -> OpenWireSession {
@@ -75,10 +75,12 @@ fn transacted_sends_appear_on_commit() {
     s.commit().unwrap();
     assert_eq!(broker.queued("queue://q").len(), 3);
     // In a transaction, sends don't wait for the broker even when persistent.
-    assert!(broker
-        .messages()
-        .iter()
-        .all(|m| !m.fields.response_required && m.fields.transaction_id.is_some()));
+    assert!(
+        broker
+            .messages()
+            .iter()
+            .all(|m| !m.fields.response_required && m.fields.transaction_id.is_some())
+    );
 
     s.begin().unwrap();
     s.send(&q, &Message::new("dropped")).unwrap();

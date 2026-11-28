@@ -9,7 +9,7 @@
 //! Bare EOLs between frames are heart-beats. Header values are escaped
 //! (`\\ \n \r \c`) from STOMP 1.1 on, except in CONNECT/CONNECTED frames.
 
-use pub_core::{bail_kind, Codec, Decoded, Result};
+use pub_core::{Codec, Decoded, Result, bail_kind};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
@@ -442,22 +442,24 @@ mod tests {
         let long = vec![b'a'; MAX_HEADER_LINE + 1];
         let mut frame = b"MESSAGE\n".to_vec();
         frame.extend_from_slice(&long);
-        assert!(c
-            .decode(&frame)
-            .unwrap_err()
-            .to_string()
-            .contains("header line longer"));
+        assert!(
+            c.decode(&frame)
+                .unwrap_err()
+                .to_string()
+                .contains("header line longer")
+        );
 
         let mut many = b"MESSAGE\n".to_vec();
         for i in 0..=MAX_HEADER_LINES {
             many.extend_from_slice(format!("h{i}:v\n").as_bytes());
         }
         many.extend_from_slice(b"\n\0");
-        assert!(c
-            .decode(&many)
-            .unwrap_err()
-            .to_string()
-            .contains("more than 1024 header lines"));
+        assert!(
+            c.decode(&many)
+                .unwrap_err()
+                .to_string()
+                .contains("more than 1024 header lines")
+        );
     }
 
     #[test]
