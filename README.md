@@ -19,6 +19,7 @@ pub send mqtt://broker/sensors/kitchen -d 21.5 -H 'unit: C' -O retain=true
 | ActiveMQ OpenWire v12 | `amq://`, `amqs://` |
 | AMQP 1.0, including Azure Service Bus | `amqp://`, `amqps://` |
 | MQTT 5.0 and 3.1.1 | `mqtt://`, `mqtts://` |
+| NATS (core) | `nats://`, `natss://` |
 | RabbitMQ AMQP 0-9-1 | `ramqp://`, `ramqps://` |
 | STOMP 1.0–1.2 | `stomp://`, `stomps://` |
 

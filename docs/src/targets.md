@@ -54,6 +54,25 @@ it would before it: `sensors/#?qos=1`.
 
 `alias add` validates the URL and settings first; `--force` writes them anyway.
 
+## Several servers
+
+A URL can list servers, comma-separated, for a cluster or failover. pub connects to the first that
+accepts (connects, and completes its handshake), trying them in random order to spread the load;
+`randomize = false` tries them in the order given. Either write each server as a full URL, as NATS
+clients do, or list the hosts in one URL:
+
+```bash
+pub ping nats://n1:4222,nats://n2:4222,nats://n3:4222
+pub recv 'nats://n1:4222,n2:4222,n3:4222/orders.>'
+pub send 'amq://mq1:61616,mq2:61616/queue/orders?randomize=false' -d hi
+```
+
+The destination and settings come after the last server; credentials go on the first (repeating
+the same ones on the others is fine). An alias's `url` can be a list too, and `pub alias resolve`
+shows every server. Errors that another server wouldn't fix, such as a refused login or a bad
+setting, stop at the first server; otherwise each failure is reported once every server has been
+tried. pub doesn't reconnect after a connection is made: its commands are short-lived.
+
 ## A default scheme
 
 With `default-scheme` set in the `[core]` section, a bare `host:port` that isn't an alias uses it:

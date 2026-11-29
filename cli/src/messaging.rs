@@ -64,7 +64,7 @@ fn connect(
         scheme.scheme
     ));
 
-    module.connect(ep, &Context { trace, scheme })
+    pub_core::module::connect_any(module, ep, &Context { trace, scheme })
 }
 
 fn apply_overrides(ep: &mut Endpoint, conn: &ConnArgs) -> Result<()> {

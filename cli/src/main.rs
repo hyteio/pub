@@ -23,6 +23,8 @@ fn registry() -> Registry {
     r.register(pub_amqp::module());
     #[cfg(feature = "ramqp")]
     r.register(pub_ramqp::module());
+    #[cfg(feature = "nats")]
+    r.register(pub_nats::module());
     #[cfg(feature = "json")]
     r.register_format(pub_format_json::format());
     #[cfg(feature = "xml")]

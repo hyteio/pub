@@ -31,6 +31,17 @@ use crate::endpoint::parse_duration;
 use crate::error::Result;
 use crate::module::Module;
 use crate::settings::{Issue, Severity, matches_pattern};
+
+/// A reserved property name matches ignoring case; one ending in `*` reserves the prefix
+/// (`Nats-*`).
+fn is_reserved(reserved: &str, name: &str) -> bool {
+    match reserved.strip_suffix('*') {
+        Some(prefix) => name
+            .get(..prefix.len())
+            .is_some_and(|p| p.eq_ignore_ascii_case(prefix)),
+        None => reserved.eq_ignore_ascii_case(name),
+    }
+}
 use crate::{bail_kind, err};
 
 /// Protocol-neutral standard message fields.
@@ -616,7 +627,7 @@ pub fn check_message(module: &dyn Module, ep: &Endpoint, msg: &Message) -> Vec<I
         } else if caps
             .reserved_property_names
             .iter()
-            .any(|r| r.eq_ignore_ascii_case(&p.name))
+            .any(|r| is_reserved(r, &p.name))
         {
             issue(
                 Severity::Error,
@@ -642,6 +653,16 @@ pub fn check_message(module: &dyn Module, ep: &Endpoint, msg: &Message) -> Vec<I
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserved_names_and_prefixes() {
+        assert!(is_reserved("priority", "Priority"));
+        assert!(!is_reserved("priority", "priorityX"));
+        assert!(is_reserved("Nats-*", "nats-msg-id"));
+        assert!(is_reserved("Nats-*", "Nats-"));
+        assert!(!is_reserved("Nats-*", "Nat"));
+        assert!(!is_reserved("Nats-*", "orderId"));
+    }
 
     #[test]
     fn every_field_has_info_and_unique_names() {

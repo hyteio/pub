@@ -1007,6 +1007,95 @@ mod tests {
         (port, ca_path)
     }
 
+    /// A server that greets in plain text (`greeting`), then starts TLS on the same socket and
+    /// sends `OK!!` encrypted: the NATS pattern. Returns its port and a CA file that trusts it.
+    fn starttls_server(dir: &Path, greeting: &'static [u8]) -> (u16, PathBuf) {
+        let ca = ca();
+        let mut p = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+        p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let key = KeyPair::generate().unwrap();
+        let cert = p.signed_by(&key, &ca.issuer).unwrap();
+        let ca_path = dir.join("ca.pem");
+        std::fs::write(&ca_path, ca.cert.pem()).unwrap();
+        let cfg =
+            rustls::ServerConfig::builder_with_provider(Arc::new(crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert.der().clone()],
+                    PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+                )
+                .unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let Ok((mut tcp, _)) = listener.accept() else {
+                return;
+            };
+            tcp.write_all(greeting).unwrap();
+            let mut conn = rustls::ServerConnection::new(Arc::new(cfg)).unwrap();
+            while conn.is_handshaking() {
+                if conn.complete_io(&mut tcp).is_err() {
+                    return;
+                }
+            }
+            let mut tls = rustls::Stream::new(&mut conn, &mut tcp);
+            let _ = tls.write_all(b"OK!!");
+            let _ = tls.flush();
+            std::thread::sleep(Duration::from_millis(300));
+        });
+        (port, ca_path)
+    }
+
+    /// Frames are lines.
+    struct Lines;
+    impl crate::connection::Codec for Lines {
+        type Frame = String;
+        fn encode(&mut self, f: &String, out: &mut Vec<u8>) -> Result<()> {
+            out.extend_from_slice(f.as_bytes());
+            Ok(())
+        }
+        fn decode(&mut self, buf: &[u8]) -> Result<crate::connection::Decoded<String>> {
+            use crate::connection::Decoded;
+            Ok(match buf.iter().position(|&b| b == b'\n') {
+                Some(i) => Decoded::Frame(String::from_utf8_lossy(&buf[..i]).into(), i + 1),
+                None if buf.starts_with(b"OK!!") => Decoded::Frame("OK!!".into(), 4),
+                None => Decoded::NeedMore,
+            })
+        }
+    }
+
+    fn plain_then_tls(greeting: &'static [u8]) -> std::result::Result<Vec<String>, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let (port, ca) = starttls_server(dir.path(), greeting);
+        let ep = Endpoint::parse(&format!(
+            "x://localhost:{port}?ca-file={}&receive-timeout=5s",
+            ca.display()
+        ))
+        .unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut conn = crate::connection::Connection::new(
+            crate::transport::Stream::Plain(tcp),
+            Lines,
+            Trace::default(),
+        );
+        let hello = conn.recv_reply("greeting").map_err(|e| e.to_string())?;
+        let mut conn = conn.start_tls(&ep).map_err(|e| e.to_string())?;
+        assert!(conn.stream().is_tls());
+        let ok = conn.recv_reply("OK").map_err(|e| e.to_string())?;
+        Ok(vec![hello, ok])
+    }
+
+    #[test]
+    fn tls_starts_mid_connection() {
+        assert_eq!(plain_then_tls(b"HELLO\n").unwrap(), ["HELLO", "OK!!"]);
+        // Anything after the greeting arrived in plain text, so it can't be trusted.
+        let e = plain_then_tls(b"HELLO\nSNEAKY\n").unwrap_err();
+        assert!(e.contains("before TLS started"), "{e}");
+    }
+
     fn connect(port: u16, opts: &TlsOptions) -> std::result::Result<TlsStream, String> {
         let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
         handshake(

@@ -180,6 +180,13 @@ pub const CORE_SETTINGS: &[Setting] = &[
         None,
         "default destination when the target has no path",
     ),
+    // servers
+    s(
+        "randomize",
+        Bool,
+        Some("true"),
+        "with several servers in the URL (nats://a,nats://b), try them in random order; false: in the order given",
+    ),
     // socket
     s(
         "tcp-nodelay",

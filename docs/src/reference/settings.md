@@ -17,6 +17,7 @@ Every setting pub understands. Set them in a config file, in a URL query, or wit
 | `password-env` | string | – | name of an environment variable holding the password |
 | `password-prompt` | bool | `false` | ask for the password on the terminal when none is configured (-u user always asks) |
 | `destination` | string | – | default destination when the target has no path |
+| `randomize` | bool | `true` | with several servers in the URL (nats://a,nats://b), try them in random order; false: in the order given |
 | `tcp-nodelay` | bool | `true` | disable Nagle's algorithm |
 | `tcp-keepalive` | bool | `true` | send keepalive probes on idle connections |
 | `tcp-keepalive-time` | duration | `30s` | idle time before the first probe; 0 = OS default |
@@ -205,6 +206,22 @@ Destination options, passed through to the broker:
 | `exchange-type` | choice | `topic` | the type of exchange `pub dest create .../exchange/NAME` declares |
 | `queue-type` | choice | – | x-queue-type for queues pub declares (dest create, durable subscriptions) |
 | `connection-name` | string | – | a name for the connection in RabbitMQ's management UI |
+
+## nats module
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| `client-name` | string | – | client name shown in the server's monitoring |
+| `echo` | bool | `true` | receive messages this connection publishes |
+| `queue-group` | string | – | receive as part of a queue group: each message goes to one member |
+| `ping-interval` | duration | `2m` | PING the server after this much quiet while receiving (0 = never) |
+| `max-pings-out` | count | `2` | unanswered PINGs before the connection is presumed dead |
+| `tls-first` | bool | `false` | start TLS before the server's INFO, for servers with handshake_first |
+| `token` | secret | – | auth token (also nats://TOKEN@host); prefer token-file or token-env |
+| `token-file` | path | – | file holding the auth token; must be yours and mode 0400 (see core.config.secret-file-*) |
+| `token-env` | string | – | name of an environment variable holding the auth token |
+| `nkey-seed-file` | path | – | file holding a user NKEY seed (SU...) to sign the server's challenge |
+| `creds-file` | path | – | user credentials file (user JWT and NKEY seed, as nsc writes them) |
 
 ## Message formats
 

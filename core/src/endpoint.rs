@@ -66,6 +66,28 @@ impl fmt::Display for Source {
     }
 }
 
+/// One server of an endpoint; see [`Endpoint::servers`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Server {
+    pub host: String,
+    /// Explicit port; modules fall back to their scheme's default.
+    pub port: Option<u16>,
+}
+
+impl fmt::Display for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.host.contains(':') {
+            write!(f, "[{}]", self.host)?;
+        } else {
+            f.write_str(&self.host)?;
+        }
+        match self.port {
+            Some(p) => write!(f, ":{p}"),
+            None => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Endpoint {
     /// The target as given, with any password in it masked.
@@ -76,6 +98,10 @@ pub struct Endpoint {
     pub host: String,
     /// Explicit port; modules fall back to their scheme's default.
     pub port: Option<u16>,
+    /// Every server, `host` and `port` first. More than one when the URL lists several
+    /// (`nats://a:4222,nats://b:4222` or `nats://a:4222,b:4222/subject`); the connection
+    /// goes to the first that accepts (see `module::connect_any`).
+    pub servers: Vec<Server>,
     /// Percent-decoded path, e.g. `/queue/orders`. Empty when absent.
     pub path: String,
     /// Percent-decoded fragment, when the URL had a `#`. Some protocols use `#`
@@ -125,6 +151,7 @@ impl std::fmt::Debug for Endpoint {
             .field("scheme", &self.scheme)
             .field("host", &self.host)
             .field("port", &self.port)
+            .field("servers", &self.servers)
             .field("path", &self.path)
             .field("fragment", &self.fragment)
             .field("username", &self.username)
@@ -162,7 +189,7 @@ impl Endpoint {
         }
 
         let (url, alias) = if target.contains("://") {
-            (parse_url(target)?, None)
+            (parse_target(target)?, None)
         } else {
             let (name, rest) = match target.find(['/', '?']) {
                 Some(i) => (&target[..i], &target[i..]),
@@ -172,7 +199,8 @@ impl Endpoint {
                 let base = cfg
                     .get("alias", Some(name), "url")
                     .ok_or_else(|| err!(Config, "alias '{name}' has no 'url' setting"))?;
-                let mut url = parse_url(base).map_err(|e| err!(Config, "alias '{name}': {e}"))?;
+                let (mut url, servers) =
+                    parse_target(base).map_err(|e| err!(Config, "alias '{name}': {e}"))?;
                 // `alias/path?query#fragment`: append the path; the query's settings
                 // are added after the alias URL's own, so they win.
                 let (rest, fragment) = match rest.split_once('#') {
@@ -202,9 +230,9 @@ impl Endpoint {
                         .collect();
                     url.query_pairs_mut().extend_pairs(pairs);
                 }
-                (url, Some(name.to_string()))
+                ((url, servers), Some(name.to_string()))
             } else if let Some(scheme) = cfg.get("core", None, "default-scheme") {
-                (parse_url(&format!("{scheme}://{target}"))?, None)
+                (parse_target(&format!("{scheme}://{target}"))?, None)
             } else {
                 bail_kind!(
                     Config,
@@ -213,7 +241,11 @@ impl Endpoint {
             }
         };
 
+        let (url, servers) = url;
         let mut ep = Self::from_url(&url)?;
+        if !servers.is_empty() {
+            ep.servers = servers;
+        }
         ep.files = FilePolicies::from_config(cfg)?;
         ep.target = redact_userinfo(target);
         ep.alias = alias;
@@ -349,34 +381,17 @@ impl Endpoint {
     /// Build an endpoint from a URL alone (no configuration).
     pub fn parse(url: &str) -> Result<Self> {
         let url = &*query_before_fragment(url);
-        let mut ep = Self::from_url(&parse_url(url)?)?;
+        let (parsed, servers) = parse_target(url)?;
+        let mut ep = Self::from_url(&parsed)?;
+        if !servers.is_empty() {
+            ep.servers = servers;
+        }
         ep.target = redact_userinfo(url);
         Ok(ep)
     }
 
     fn from_url(url: &Url) -> Result<Self> {
-        let host = match url.host() {
-            Some(Host::Domain(d)) => {
-                let host = decode(d);
-                // Hosts of non-special schemes are only percent-decoded: keep
-                // control characters and spaces out of SNI and protocol headers.
-                if host.chars().any(|c| c.is_control() || c.is_whitespace()) {
-                    bail_kind!(
-                        Config,
-                        "URL host '{}' contains control characters or spaces",
-                        host.escape_debug()
-                    );
-                }
-                host
-            }
-            Some(Host::Ipv4(a)) => a.to_string(),
-            Some(Host::Ipv6(a)) => a.to_string(),
-            None => bail_kind!(
-                Config,
-                "URL '{}' has no host",
-                redact_userinfo(url.as_str())
-            ),
-        };
+        let host = host_of(url)?;
         let username = Some(decode(url.username())).filter(|u| !u.is_empty());
         let password = url.password().map(decode);
         let path = decode(url.path());
@@ -384,6 +399,10 @@ impl Endpoint {
             target: redact_userinfo(url.as_str()),
             alias: None,
             scheme: url.scheme().to_ascii_lowercase(),
+            servers: vec![Server {
+                host: host.clone(),
+                port: url.port(),
+            }],
             host,
             port: url.port(),
             path: if path == "/" { String::new() } else { path },
@@ -474,13 +493,20 @@ impl Endpoint {
             .as_ref()
             .map(|u| format!("{u}@"))
             .unwrap_or_default();
-        let host = if self.host.contains(':') {
-            format!("[{}]", self.host)
+        let servers = if self.servers.len() > 1 {
+            self.servers
+                .iter()
+                .map(Server::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
         } else {
-            self.host.clone()
+            Server {
+                host: self.host.clone(),
+                port: self.port,
+            }
+            .to_string()
         };
-        let port = self.port.map(|p| format!(":{p}")).unwrap_or_default();
-        format!("{}://{user}{host}{port}{}", self.scheme, self.path)
+        format!("{}://{user}{servers}{}", self.scheme, self.path)
     }
 }
 
@@ -497,6 +523,135 @@ fn query_before_fragment(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// The decoded host of a URL that has one.
+fn host_of(url: &Url) -> Result<String> {
+    Ok(match url.host() {
+        Some(Host::Domain(d)) => {
+            let host = decode(d);
+            // Hosts of non-special schemes are only percent-decoded: keep
+            // control characters and spaces out of SNI and protocol headers.
+            if host.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                bail_kind!(
+                    Config,
+                    "URL host '{}' contains control characters or spaces",
+                    host.escape_debug()
+                );
+            }
+            host
+        }
+        Some(Host::Ipv4(a)) => a.to_string(),
+        Some(Host::Ipv6(a)) => a.to_string(),
+        None => bail_kind!(
+            Config,
+            "URL '{}' has no host",
+            redact_userinfo(url.as_str())
+        ),
+    })
+}
+
+/// Parse a target URL that may list several servers, in either form:
+///
+/// - full URLs: `nats://a:4222,nats://b:4222/subject` (as NATS clients write them), or
+/// - hosts in one URL: `nats://a:4222,b:4222/subject` (as PostgreSQL and MongoDB do).
+///
+/// Returns the URL of the first server, carrying the last one's path, query and fragment, and
+/// every server; the list is empty when there's only one.
+fn parse_target(s: &str) -> Result<(Url, Vec<Server>)> {
+    let Some((one, authorities, scheme)) = split_servers(s)? else {
+        return Ok((parse_url(s)?, Vec::new()));
+    };
+    let url = parse_url(&one)?;
+    let servers = authorities
+        .iter()
+        .map(|a| {
+            let u = parse_url(&format!("{scheme}://{a}"))?;
+            Ok(Server {
+                host: host_of(&u)?,
+                port: u.port(),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((url, servers))
+}
+
+/// `Some((first server's URL, every server's host[:port], scheme))` when `s` lists more than one
+/// server; `None` when it has one. Commas only separate servers in the authority: a comma in a
+/// path or query is left alone.
+fn split_servers(s: &str) -> Result<Option<(String, Vec<String>, String)>> {
+    let Some(i) = s.find("://") else {
+        return Ok(None);
+    };
+    let scheme = &s[..i];
+    let is_scheme = |t: &str| {
+        !t.is_empty()
+            && t.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    };
+    let mut rest = &s[i + 3..];
+    let mut authorities: Vec<&str> = Vec::new();
+    let tail = loop {
+        let end = rest.find([',', '/', '?', '#']).unwrap_or(rest.len());
+        authorities.push(&rest[..end]);
+        if !rest[end..].starts_with(',') {
+            break &rest[end..];
+        }
+        rest = &rest[end + 1..];
+        // The full-URL form repeats the scheme.
+        if let Some(j) = rest.find("://")
+            && is_scheme(&rest[..j])
+        {
+            if !rest[..j].eq_ignore_ascii_case(scheme) {
+                bail_kind!(
+                    Config,
+                    "'{}': every server in a list must use the same scheme ({scheme}://)",
+                    redact_userinfo(s)
+                );
+            }
+            rest = &rest[j + 3..];
+        }
+    };
+    if tail.contains(&format!(",{scheme}://")) {
+        bail_kind!(
+            Config,
+            "'{}': only the last server in a list can have a path or settings",
+            redact_userinfo(s)
+        );
+    }
+    if authorities.len() == 1 {
+        return Ok(None);
+    }
+    if authorities.len() > crate::limits::MAX_SERVERS {
+        bail_kind!(
+            Config,
+            "'{}' lists {} servers; at most {} are allowed",
+            redact_userinfo(s),
+            authorities.len(),
+            crate::limits::MAX_SERVERS
+        );
+    }
+    if authorities.iter().any(|a| a.is_empty()) {
+        bail_kind!(Config, "'{}': empty server in the list", redact_userinfo(s));
+    }
+    // Credentials once: on the first server (repeating the same ones on others is fine).
+    let userinfo = |a: &str| a.rfind('@').map(|at| a[..at].to_string());
+    let creds = userinfo(authorities[0]);
+    let mut hosts = Vec::new();
+    for a in &authorities {
+        match (userinfo(a), &creds) {
+            (Some(u), Some(c)) if &u == c => {}
+            (None, _) => {}
+            _ => bail_kind!(
+                Config,
+                "'{}': give credentials once, on the first server of the list",
+                redact_userinfo(s)
+            ),
+        }
+        hosts.push(a.rfind('@').map_or(*a, |at| &a[at + 1..]).to_string());
+    }
+    let first = format!("{scheme}://{}{tail}", authorities[0]);
+    Ok(Some((first, hosts, scheme.to_string())))
+}
+
 fn parse_url(s: &str) -> Result<Url> {
     let url =
         Url::parse(s).map_err(|e| err!(Config, "invalid URL '{}': {e}", redact_userinfo(s)))?;
@@ -510,19 +665,42 @@ fn parse_url(s: &str) -> Result<Url> {
     Ok(url)
 }
 
-/// `s` with passwords replaced by `****`: the password of a
-/// `scheme://user:password@host` URL and the value of any `...password...=`
-/// query setting. Works on text that doesn't parse as a URL (aliases, errors).
+/// `s` with secrets replaced by `****`: the password of a `scheme://user:password@host` URL
+/// (of every server in a list) and the value of any secret query setting (`password`, `token`,
+/// ...; see `config::is_secret_key`). Works on text that doesn't parse as a URL (aliases, errors).
 pub fn redact_userinfo(s: &str) -> String {
     let mut out = s.to_string();
     if let Some(start) = s.find("://").map(|i| i + 3) {
-        let authority_end = s[start..]
-            .find(['/', '?', '#'])
-            .map_or(s.len(), |i| start + i);
-        if let Some(at) = s[start..authority_end].rfind('@').map(|i| start + i)
-            && let Some(colon) = s[start..at].find(':').map(|i| start + i)
-        {
-            out = format!("{}:****{}", &s[..colon], &s[at..]);
+        // Every server's userinfo, for lists (`nats://u:p@a,nats://u:p@b`) too.
+        let mask = |authority: &str| match authority.rfind('@') {
+            Some(at) => match authority[..at].find(':') {
+                Some(colon) => format!("{}:****{}", &authority[..colon], &authority[at..]),
+                None => authority.to_string(),
+            },
+            None => authority.to_string(),
+        };
+        let is_scheme = |t: &str| {
+            !t.is_empty()
+                && t.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        };
+        out = s[..start].to_string();
+        let mut rest = &s[start..];
+        loop {
+            let end = rest.find([',', '/', '?', '#']).unwrap_or(rest.len());
+            out.push_str(&mask(&rest[..end]));
+            if !rest[end..].starts_with(',') {
+                out.push_str(&rest[end..]);
+                break;
+            }
+            out.push(',');
+            rest = &rest[end + 1..];
+            if let Some(j) = rest.find("://")
+                && is_scheme(&rest[..j])
+            {
+                out.push_str(&rest[..j + 3]);
+                rest = &rest[j + 3..];
+            }
         }
     }
     let Some(q) = out.find('?') else {
@@ -532,7 +710,7 @@ pub fn redact_userinfo(s: &str) -> String {
     let query: Vec<String> = out[q + 1..end]
         .split('&')
         .map(|pair| match pair.split_once('=') {
-            Some((k, _)) if k.to_ascii_lowercase().contains("password") => format!("{k}=****"),
+            Some((k, _)) if crate::config::is_secret_key(k) => format!("{k}=****"),
             _ => pair.to_string(),
         })
         .collect();
@@ -603,6 +781,61 @@ mod tests {
             entries: crate::config::parse(text, Path::new("t")).unwrap(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn server_lists_in_both_forms() {
+        let hosts = |ep: &Endpoint| ep.servers.iter().map(Server::to_string).collect::<Vec<_>>();
+        for url in [
+            "nats://u:p@a:4222,nats://b:4223,nats://[::1]/orders.new?echo=false",
+            "nats://u:p@a:4222,b:4223,[::1]/orders.new?echo=false",
+            "nats://u:p@a:4222,nats://u:p@b:4223,[::1]/orders.new?echo=false",
+        ] {
+            let ep = Endpoint::parse(url).unwrap();
+            assert_eq!(hosts(&ep), ["a:4222", "b:4223", "[::1]"], "{url}");
+            assert_eq!((ep.host.as_str(), ep.port), ("a", Some(4222)));
+            assert_eq!(ep.path, "/orders.new");
+            assert_eq!(ep.prop("echo"), Some("false"));
+            assert_eq!(ep.username.as_deref(), Some("u"));
+            assert_eq!(ep.password.as_deref(), Some("p"));
+            assert!(!ep.target.contains(":p@"), "{}", ep.target);
+            assert_eq!(ep.display_url(), "nats://u@a:4222,b:4223,[::1]/orders.new");
+        }
+        // One server: unchanged, and commas outside the authority aren't separators.
+        let ep = Endpoint::parse("stomp://h:61613/queue/a,b?selector=x,y").unwrap();
+        assert_eq!(hosts(&ep), ["h:61613"]);
+        assert_eq!(ep.path, "/queue/a,b");
+        for bad in [
+            "nats://a,mqtt://b",
+            "nats://a,,b",
+            "nats://a/x,nats://b",
+            "nats://u:p@a,v:q@b",
+        ] {
+            assert!(Endpoint::parse(bad).is_err(), "{bad}");
+        }
+        let many = format!("nats://{}", vec!["h"; 33].join(","));
+        assert!(Endpoint::parse(&many).is_err());
+    }
+
+    #[test]
+    fn server_lists_through_aliases() {
+        let c = cfg("[alias \"cluster\"]\n\turl = nats://a:4222,nats://b:4222\n");
+        let ep = Endpoint::resolve("cluster/orders.new", &c).unwrap();
+        assert_eq!(ep.servers.len(), 2);
+        assert_eq!(ep.path, "/orders.new");
+        assert_eq!(ep.alias.as_deref(), Some("cluster"));
+    }
+
+    #[test]
+    fn redaction_covers_every_server() {
+        assert_eq!(
+            redact_userinfo("nats://u:p@a,nats://u:p@b/x?password=z"),
+            "nats://u:****@a,nats://u:****@b/x?password=****"
+        );
+        assert_eq!(
+            redact_userinfo("nats://u:p@a,u:p@b"),
+            "nats://u:****@a,u:****@b"
+        );
     }
 
     #[test]

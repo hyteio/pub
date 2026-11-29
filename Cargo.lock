@@ -527,6 +527,7 @@ dependencies = [
  "pub-format-json",
  "pub-format-xml",
  "pub-mqtt",
+ "pub-nats",
  "pub-openwire",
  "pub-ramqp",
  "pub-stomp",
@@ -577,6 +578,19 @@ dependencies = [
  "anyhow",
  "pub-core",
  "pub-mqtt",
+]
+
+[[package]]
+name = "pub-nats"
+version = "1.0.4"
+dependencies = [
+ "anyhow",
+ "base64",
+ "pub-core",
+ "pub-nats",
+ "ring",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

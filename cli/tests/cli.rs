@@ -2181,3 +2181,86 @@ fn mqtt_durable_is_a_persistent_session() {
         assert_eq!(o.status.code(), Some(2), "{extra}: {}", stderr(&o));
     }
 }
+
+/// NATS end to end: a receiver in the background, sends with headers, JSON output, a token in
+/// the URL kept out of traces, and the commands NATS doesn't have.
+#[test]
+fn nats_send_receive() {
+    use pub_nats::mock::{MockAuth, MockConfig, MockServer};
+    let home = tempfile::tempdir().unwrap();
+    let server = MockServer::start(MockConfig {
+        auth: MockAuth::Token("s3cr3t".into()),
+        ..Default::default()
+    });
+    let base = server.url("").replace("nats://", "nats://s3cr3t@");
+
+    let recv_home = home.path().to_path_buf();
+    let recv_url = format!("{base}/orders.*");
+    let receiver = std::thread::spawn(move || {
+        run(
+            &recv_home,
+            &[
+                "recv", &recv_url, "-n", "2", "-m", "10s", "-F", "json", "-v",
+            ],
+            None,
+        )
+    });
+    // Wait until the receiver has subscribed.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while server.subscriptions().is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "receiver never subscribed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    ok(&run(
+        home.path(),
+        &[
+            "send",
+            &format!("{base}/orders.new"),
+            "-d",
+            "hello",
+            "-H",
+            "Nats-Msg-Id: m-1",
+            "-P",
+            "region=EU",
+        ],
+        None,
+    ));
+    ok(&run(
+        home.path(),
+        &["send", &format!("{base}/orders.old"), "-d", "bye"],
+        None,
+    ));
+
+    let out = receiver.join().unwrap();
+    let lines = ok(&out);
+    let msgs: Vec<serde_json::Value> = lines
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(msgs.len(), 2, "{lines}");
+    assert_eq!(msgs[0]["body"]["data"], "hello");
+    assert_eq!(msgs[0]["destination"], "orders.new");
+    assert_eq!(msgs[0]["fields"]["message-id"], "m-1");
+    assert_eq!(msgs[0]["properties"]["region"], "EU");
+    assert_eq!(msgs[1]["body"]["data"], "bye");
+    // The token never shows, in traces or errors.
+    assert!(!stderr(&out).contains("s3cr3t"), "{}", stderr(&out));
+
+    // Commands NATS doesn't support (yet) are refused clearly.
+    let o = run(
+        home.path(),
+        &["browse", &format!("{base}/orders.new")],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    // A wrong token is a refused login.
+    let bad = server
+        .url("/orders.new")
+        .replace("nats://", "nats://wrong@");
+    let o = run(home.path(), &["send", &bad, "-d", "x"], None);
+    assert_eq!(o.status.code(), Some(67), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("wrong@"), "{}", stderr(&o));
+}

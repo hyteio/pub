@@ -3,7 +3,8 @@
 #
 # Starts ActiveMQ and Artemis (OpenWire plain / TLS / mutual TLS, STOMP,
 # STOMP over TLS, MQTT, AMQP 1.0, ActiveMQ's AMQP over TLS), RabbitMQ 4 (AMQP
-# 1.0) and Mosquitto (MQTT plain / TLS / password), compiles
+# 1.0), Mosquitto (MQTT plain / TLS / password) and NATS (plain, TLS after the
+# greeting, TLS first; password, NKEY and token logins), compiles
 # the Java interop helpers against ActiveMQ's own client jars, then runs the
 # ignored tests in cli/tests/brokers.rs against them. Everything is torn down
 # afterwards.
@@ -22,7 +23,7 @@
 # arm64 it runs emulated and the first start takes a few minutes.
 #
 # Images: ACTIVEMQ_IMAGE (apache/activemq:6.3.2), ARTEMIS_IMAGE
-# (apache/activemq-artemis:latest), MOSQUITTO_IMAGE (eclipse-mosquitto:2),
+# (apache/activemq-artemis:latest), MOSQUITTO_IMAGE (eclipse-mosquitto:2), NATS_IMAGE (nats:2),
 # RABBITMQ_IMAGE (rabbitmq:4-management), AZURE_SERVICEBUS_IMAGE
 # (mcr.microsoft.com/azure-messaging/servicebus-emulator:latest), AZURE_MSSQL_IMAGE
 # (mcr.microsoft.com/mssql/server:2022-latest).
@@ -34,6 +35,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/pub-interop.XXXXXX")"
 activemq_image="${ACTIVEMQ_IMAGE:-apache/activemq:6.3.2}"
 artemis_image="${ARTEMIS_IMAGE:-apache/activemq-artemis:latest}"
 mosquitto_image="${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}"
+nats_image="${NATS_IMAGE:-nats:2}"
 rabbitmq_image="${RABBITMQ_IMAGE:-rabbitmq:4-management}"
 servicebus_image="${AZURE_SERVICEBUS_IMAGE:-mcr.microsoft.com/azure-messaging/servicebus-emulator:latest}"
 mssql_image="${AZURE_MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}"
@@ -48,8 +50,9 @@ MOSQUITTO_PORT=${MOSQUITTO_PORT:-61883} MOSQUITTO_TLS_PORT=${MOSQUITTO_TLS_PORT:
 MOSQUITTO_AUTH_PORT=${MOSQUITTO_AUTH_PORT:-61885}
 ACTIVEMQ_AMQP_PORT=${ACTIVEMQ_AMQP_PORT:-61772} ACTIVEMQ_AMQPS_PORT=${ACTIVEMQ_AMQPS_PORT:-61771}
 ARTEMIS_AMQP_PORT=${ARTEMIS_AMQP_PORT:-61773} RABBITMQ_AMQP_PORT=${RABBITMQ_AMQP_PORT:-61774}
+NATS_PORT=${NATS_PORT:-61822} NATS_TLS_PORT=${NATS_TLS_PORT:-61823} NATS_TLSFIRST_PORT=${NATS_TLSFIRST_PORT:-61824}
 AZURE_SERVICEBUS_PORT=${AZURE_SERVICEBUS_PORT:-61775} AZURE_SERVICEBUS_HTTP_PORT=${AZURE_SERVICEBUS_HTTP_PORT:-61776}
-containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-servicebus pub-it-sb-sql"
+containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-servicebus pub-it-sb-sql"
 
 for tool in docker java javac keytool openssl curl; do
   command -v "$tool" >/dev/null || { echo "interop: $tool is required" >&2; exit 1; }
@@ -172,6 +175,37 @@ docker run -d --name pub-it-mosquitto -p $MOSQUITTO_PORT:1883 -p $MOSQUITTO_TLS_
   sh -c 'mosquitto_passwd -b -c /mosquitto/data/passwd app s3cret &&
          chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd &&
          exec mosquitto -c /mosquitto/config/mosquitto.conf' >/dev/null
+
+# NATS: plain with users (password and NKEY), TLS after the greeting with a token, and TLS first
+# (handshake_first). The NKEY is the public key of the seed the tests use (32 bytes of 9s).
+nats_nkey=UD6ROJBYLKQMOW3E7N4M2YBPUHMZD7PL65VRHRMO24BOVSBV5H3BRDGR
+mkdir -p "$work/nats"
+cp "$certs/server.pem" "$work/nats/"
+cp "$certs/server.key" "$work/nats/server.key"; chmod 644 "$work/nats/server.key"
+cat > "$work/nats/plain.conf" <<CONF
+port: 4222
+authorization {
+  users = [
+    { user: app, password: s3cret }
+    { nkey: $nats_nkey }
+  ]
+}
+CONF
+cat > "$work/nats/tls.conf" <<CONF
+port: 4222
+tls { cert_file: "/conf/server.pem", key_file: "/conf/server.key" }
+authorization { token: "t0ken" }
+CONF
+cat > "$work/nats/tlsfirst.conf" <<CONF
+port: 4222
+tls { cert_file: "/conf/server.pem", key_file: "/conf/server.key", handshake_first: true }
+CONF
+for n in plain:$NATS_PORT tls:$NATS_TLS_PORT tlsfirst:$NATS_TLSFIRST_PORT; do
+  conf=${n%%:*} port=${n##*:}
+  name=pub-it-nats; [ "$conf" = plain ] || name=pub-it-nats-$conf
+  docker run -d --name "$name" -p "$port:4222" -v "$work/nats:/conf:ro" "$nats_image" \
+    -c "/conf/$conf.conf" >/dev/null
+done
 docker run -d --name pub-it-rabbitmq -p $RABBITMQ_AMQP_PORT:5672 "$rabbitmq_image" >/dev/null
 if [ -n "${AZURE_SERVICEBUS:-}" ]; then
   # The SA password only lives inside this throwaway network.
@@ -195,6 +229,7 @@ wait_for pub-it-activemq "Apache ActiveMQ .* started"
 wait_for pub-it-artemis "AMQ221007"
 wait_for pub-it-mosquitto "mosquitto version .* running"
 wait_for pub-it-rabbitmq "Server startup complete"
+for c in pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst; do wait_for $c "Server is ready"; done
 if [ -n "${AZURE_SERVICEBUS:-}" ]; then
   echo "interop: waiting for the Service Bus emulator"
   for _ in $(seq 1 200); do
@@ -236,6 +271,10 @@ export PUB_IT_RABBITMQ_CONTAINER=pub-it-rabbitmq
 export PUB_IT_ARTEMIS="amq://artemis:artemis@localhost:$ARTEMIS_PORT"
 export PUB_IT_ARTEMIS_TLS="amqs://artemis:artemis@localhost:$ARTEMIS_TLS_PORT"
 export PUB_IT_ARTEMIS_JAVA="tcp://localhost:$ARTEMIS_PORT"
+export PUB_IT_NATS="nats://localhost:$NATS_PORT"
+export PUB_IT_NATS_TLS="natss://localhost:$NATS_TLS_PORT"
+export PUB_IT_NATS_TLSFIRST="nats+tls://localhost:$NATS_TLSFIRST_PORT"
+export PUB_IT_NATS_NKEY="$nats_nkey"
 export PUB_IT_CA="$certs/ca.pem" PUB_IT_CLIENT_CERT="$certs/client.pem" PUB_IT_CLIENT_KEY="$certs/client.key"
 export PUB_IT_JAVA_CP="$work/lib/*:$work/lib/optional/*:$work/classes"
 

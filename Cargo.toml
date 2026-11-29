@@ -14,6 +14,7 @@ pub-mqtt = { path = "protocols/mqtt" }
 pub-openwire = { path = "protocols/openwire" }
 pub-amqp = { path = "protocols/amqp" }
 pub-ramqp = { path = "protocols/ramqp" }
+pub-nats = { path = "protocols/nats" }
 pub-format-json = { path = "formats/json" }
 pub-format-xml = { path = "formats/xml" }
 anyhow = "1"
@@ -28,6 +29,8 @@ serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
+# ed25519 for NATS NKEYs: the same ring that rustls uses.
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
 # `all` adds TcpKeepalive::with_retries (TCP_KEEPCNT) and option getters.
 socket2 = { version = "0.6", features = ["all"] }
 tempfile = "3"

@@ -2410,3 +2410,192 @@ fn servicebus_emulator() {
     }
     assert_eq!(code(&["send", &at("missing"), "-d", "x"]), Some(2));
 }
+
+// ---- NATS
+
+/// Publish and subscribe on a real NATS server: wildcards, headers, a queue group, and a refused
+/// password.
+#[test]
+#[ignore]
+fn nats_publish_subscribe() {
+    let base = env("PUB_IT_NATS").replacen("nats://", "nats://app:s3cret@", 1);
+    let root = unique("nats").replace('.', "-");
+    let l = listen(vec![
+        "recv".into(),
+        format!("{base}/{root}.>"),
+        "-n".into(),
+        "2".into(),
+        "-m".into(),
+        "10s".into(),
+        "-F".into(),
+        "json".into(),
+    ]);
+    ok(&[
+        "send",
+        &format!("{base}/{root}.orders.new"),
+        "-d",
+        "hello",
+        "-t",
+        "text/plain",
+        "-H",
+        "Nats-Msg-Id: m-1",
+        "-P",
+        "region=EU",
+    ]);
+    ok(&["send", &format!("{base}/{root}.orders.old"), "-d", "bye"]);
+    let o = l.join().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout);
+    let msgs: Vec<serde_json::Value> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(msgs.len(), 2, "{out}\n{}", stderr(&o));
+    assert_eq!(msgs[0]["destination"], format!("{root}.orders.new"));
+    assert_eq!(msgs[0]["fields"]["message-id"], "m-1");
+    assert_eq!(msgs[0]["fields"]["content-type"], "text/plain");
+    assert_eq!(msgs[0]["properties"]["region"], "EU");
+    assert_eq!(msgs[1]["body"]["data"], "bye");
+
+    // A queue group: two members, two messages, one each... or both to one; never duplicated.
+    let member = || {
+        listen(vec![
+            "recv".into(),
+            format!("{base}/{root}.jobs?queue-group=workers"),
+            "-n".into(),
+            "0".into(),
+            "-m".into(),
+            "3s".into(),
+            "-l".into(),
+        ])
+    };
+    let (a, b) = (member(), member());
+    for i in 0..4 {
+        ok(&[
+            "send",
+            &format!("{base}/{root}.jobs"),
+            "-d",
+            &format!("job{i}"),
+        ]);
+    }
+    let lines = |o: Output| {
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    let mut all = lines(a.join().unwrap());
+    all.extend(lines(b.join().unwrap()));
+    all.sort();
+    assert_eq!(all, ["job0", "job1", "job2", "job3"]);
+
+    let wrong = env("PUB_IT_NATS").replacen("nats://", "nats://app:wrong@", 1);
+    assert_eq!(code(&["ping", &wrong]), Some(67));
+}
+
+/// Logging in with an NKEY seed file.
+#[test]
+#[ignore]
+fn nats_nkey_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = pub_nats::nkeys::encode_user_seed(&[9u8; 32]);
+    assert_eq!(
+        pub_nats::nkeys::NKey::from_seed(&seed)
+            .unwrap()
+            .public_key(),
+        env("PUB_IT_NATS_NKEY"),
+        "interop/run.sh configures the public key of this seed"
+    );
+    let path = dir.path().join("user.nk");
+    std::fs::write(&path, &seed).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+    }
+    let url = format!("{}?nkey-seed-file={}", env("PUB_IT_NATS"), path.display());
+    let out = ok(&["ping", &url]);
+    assert!(out.contains("version"), "{out}");
+    // No login: refused.
+    assert_eq!(code(&["ping", &env("PUB_IT_NATS")]), Some(67));
+}
+
+/// TLS: started after the server's greeting (natss://, with a token), and first (tls-first).
+#[test]
+#[ignore]
+fn nats_tls() {
+    let ca = env("PUB_IT_CA");
+    let tls = env("PUB_IT_NATS_TLS");
+    let token = tls.replacen("natss://", "natss://t0ken@", 1);
+    let subject = unique("natstls").replace('.', "-");
+    let l = listen(vec![
+        "recv".into(),
+        format!("{token}/{subject}?ca-file={ca}"),
+        "-m".into(),
+        "10s".into(),
+    ]);
+    ok(&[
+        "send",
+        &format!("{token}/{subject}?ca-file={ca}"),
+        "-d",
+        "over tls",
+    ]);
+    let o = l.join().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "over tls",
+        "{}",
+        stderr(&o)
+    );
+    // The token never shows.
+    let o = pub_cmd(&["ping", &format!("{token}?ca-file={ca}"), "-v"], None);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("Starting TLS"), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("t0ken"), "{}", stderr(&o));
+    // Without the CA, the certificate isn't trusted (exit 35).
+    assert_eq!(code(&["ping", &token]), Some(35));
+    // A plain nats:// URL follows the server into TLS.
+    let plain = token.replacen("natss://", "nats://", 1);
+    assert!(
+        pub_cmd(&["ping", &format!("{plain}?ca-file={ca}")], None)
+            .status
+            .success()
+    );
+
+    // handshake_first servers need tls-first.
+    let first = env("PUB_IT_NATS_TLSFIRST");
+    ok(&["ping", &format!("{first}?ca-file={ca}&tls-first=true")]);
+    assert_ne!(
+        code(&["ping", &format!("{first}?ca-file={ca}&receive-timeout=2s")]),
+        Some(0)
+    );
+}
+
+/// A server list where the first server is down.
+#[test]
+#[ignore]
+fn nats_server_list() {
+    let down = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let up = env("PUB_IT_NATS").replacen("nats://", "", 1);
+    let url = format!("nats://app:s3cret@{down},{up}?randomize=false&connect-timeout=2s");
+    let o = pub_cmd(&["ping", &url, "-v"], None);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("Server {down}")),
+        "{}",
+        stderr(&o)
+    );
+    // All down: one error naming both.
+    let o = pub_cmd(
+        &["ping", &format!("nats://{down},{down}?connect-timeout=1s")],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(7), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("none of the 2 servers"),
+        "{}",
+        stderr(&o)
+    );
+}

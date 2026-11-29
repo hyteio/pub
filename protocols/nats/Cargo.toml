@@ -1,0 +1,23 @@
+[package]
+name = "pub-nats"
+publish = false
+description = "NATS module for pub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+pub-core.workspace = true
+# NKEY signatures (ed25519); ring is already pub's TLS crypto provider.
+ring.workspace = true
+serde_json.workspace = true
+
+[features]
+# In-process NATS server used by tests.
+mock = []
+
+[dev-dependencies]
+pub-nats = { path = ".", features = ["mock"] }
+tempfile.workspace = true

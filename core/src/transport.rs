@@ -301,8 +301,67 @@ pub fn connect(
     opts: &SocketOptions,
     trace: &Trace,
 ) -> Result<Stream> {
-    let port = ep.port.unwrap_or(scheme.default_port);
     let use_tls = scheme.tls || ep.prop_bool("tls", false)?;
+    let stream = Stream::Plain(connect_tcp(ep, scheme, opts, trace)?);
+    if use_tls {
+        start_tls(stream, ep, opts, trace)
+    } else {
+        stream
+            .tcp()
+            .set_write_timeout(opts.send_timeout)
+            .map_err(|e| err!(Io, "{e}"))?;
+        Ok(stream)
+    }
+}
+
+/// Open a plain TCP stream to the endpoint, whatever its scheme says about TLS, for protocols
+/// that start TLS later in the conversation (see [`start_tls`]).
+pub fn connect_plain(
+    ep: &Endpoint,
+    scheme: &SchemeInfo,
+    opts: &SocketOptions,
+    trace: &Trace,
+) -> Result<Stream> {
+    let tcp = connect_tcp(ep, scheme, opts, trace)?;
+    tcp.set_write_timeout(opts.send_timeout)
+        .map_err(|e| err!(Io, "{e}"))?;
+    Ok(Stream::Plain(tcp))
+}
+
+/// Start TLS on a plain stream: the server asked for it mid-conversation (NATS's `INFO`,
+/// STARTTLS-style protocols), or the scheme wants it from the start. The TLS settings
+/// (`ca-file`, `cert`, `server-name`, versions, ...) apply as for any TLS connection.
+pub fn start_tls(
+    stream: Stream,
+    ep: &Endpoint,
+    opts: &SocketOptions,
+    trace: &Trace,
+) -> Result<Stream> {
+    let Stream::Plain(tcp) = stream else {
+        bail_kind!(Tls, "TLS is already active on this connection");
+    };
+    let tls_opts = TlsOptions::from_endpoint(ep)?;
+    let stream = Stream::Tls(Box::new(tls::handshake(
+        tcp,
+        &ep.host,
+        &tls_opts,
+        opts.connect_timeout,
+        trace,
+    )?));
+    stream
+        .tcp()
+        .set_write_timeout(opts.send_timeout)
+        .map_err(|e| err!(Io, "{e}"))?;
+    Ok(stream)
+}
+
+fn connect_tcp(
+    ep: &Endpoint,
+    scheme: &SchemeInfo,
+    opts: &SocketOptions,
+    trace: &Trace,
+) -> Result<TcpStream> {
+    let port = ep.port.unwrap_or(scheme.default_port);
 
     let addrs: Vec<_> = (ep.host.as_str(), port)
         .to_socket_addrs()
@@ -380,23 +439,7 @@ pub fn connect(
         trace.debug(|| describe_buffers(&tcp, opts));
     }
 
-    let stream = if use_tls {
-        let tls_opts = TlsOptions::from_endpoint(ep)?;
-        Stream::Tls(Box::new(tls::handshake(
-            tcp,
-            &ep.host,
-            &tls_opts,
-            opts.connect_timeout,
-            trace,
-        )?))
-    } else {
-        Stream::Plain(tcp)
-    };
-    stream
-        .tcp()
-        .set_write_timeout(opts.send_timeout)
-        .map_err(|e| err!(Io, "{e}"))?;
-    Ok(stream)
+    Ok(tcp)
 }
 
 #[cfg(test)]

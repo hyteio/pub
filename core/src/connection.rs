@@ -68,6 +68,52 @@ impl<C: Codec> Connection<C> {
         Ok(Self::with_options(stream, codec, trace, opts).with_limits(limits))
     }
 
+    /// Connect over plain TCP even when the scheme or settings ask for TLS: for protocols that
+    /// start TLS during their handshake. Call [`start_tls`](Self::start_tls) when they do.
+    pub fn open_plain(ep: &Endpoint, scheme: &SchemeInfo, trace: Trace, codec: C) -> Result<Self> {
+        let opts = SocketOptions::from_endpoint(ep)?;
+        let limits = Limits::from_endpoint(ep)?;
+        let stream = transport::connect_plain(ep, scheme, &opts, &trace)?;
+        Ok(Self::with_options(stream, codec, trace, opts).with_limits(limits))
+    }
+
+    /// Switch this connection to TLS, on the same socket, with the endpoint's TLS settings. The
+    /// server must be waiting for the TLS handshake: bytes it sent before are an error, since
+    /// they can't be trusted once TLS is on.
+    pub fn start_tls(self, ep: &Endpoint) -> Result<Self> {
+        if !self.rbuf.is_empty() {
+            bail_kind!(
+                Protocol,
+                "the server sent {} more bytes before TLS started",
+                self.rbuf.len()
+            );
+        }
+        let Connection {
+            stream,
+            codec,
+            trace,
+            opts,
+            limits,
+            rbuf,
+            wbuf,
+            first,
+            framed,
+        } = self;
+        trace.info(format_args!("Starting TLS"));
+        let stream = transport::start_tls(stream, ep, &opts, &trace)?;
+        Ok(Connection {
+            stream,
+            codec,
+            trace,
+            opts,
+            limits,
+            rbuf,
+            wbuf,
+            first,
+            framed,
+        })
+    }
+
     /// Wrap an already-connected stream with default socket options.
     pub fn new(stream: Stream, codec: C, trace: Trace) -> Self {
         Self::with_options(stream, codec, trace, SocketOptions::default())

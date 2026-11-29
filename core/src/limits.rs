@@ -32,6 +32,9 @@ pub fn check_held(held: usize) -> Result<()> {
 // Fixed limits.
 pub const MAX_HEADER_NAME: usize = 256;
 pub const MAX_DNS_ADDRESSES: usize = 16;
+
+/// Servers in one comma-separated list (`nats://a,nats://b,...`).
+pub const MAX_SERVERS: usize = 32;
 pub const MAX_SELECTOR: usize = 4 * 1024;
 pub const MAX_DESTINATION: usize = 1024;
 

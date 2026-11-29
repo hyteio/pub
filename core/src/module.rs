@@ -76,6 +76,63 @@ pub struct Context {
     pub scheme: SchemeInfo,
 }
 
+/// Connect to the endpoint's server, or with several (`nats://a,nats://b`), to the first that
+/// accepts: each is tried in turn, shuffled unless `randomize = false`, until one connects and
+/// its handshake succeeds. Problems no other server would fix (bad settings, unsupported
+/// commands, refused credentials) stop at the first server.
+pub fn connect_any(module: &dyn Module, ep: &Endpoint, ctx: &Context) -> Result<Box<dyn Session>> {
+    if ep.servers.len() <= 1 {
+        return module.connect(ep, ctx);
+    }
+    let mut order = ep.servers.clone();
+    if ep.prop_bool("randomize", true)? {
+        shuffle(&mut order);
+    }
+    let mut failures = Vec::new();
+    let mut last_kind = crate::error::ErrorKind::Connect;
+    for server in &order {
+        let mut one = ep.clone();
+        one.host = server.host.clone();
+        one.port = server.port;
+        one.servers = vec![server.clone()];
+        ctx.trace.info(format_args!("Server {server}"));
+        match module.connect(&one, ctx) {
+            Ok(session) => return Ok(session),
+            Err(e) => {
+                use crate::error::ErrorKind::*;
+                let kind = crate::error::kind_of(&e).unwrap_or(Connect);
+                if matches!(kind, Usage | Config | Unsupported | Auth) {
+                    return Err(e);
+                }
+                ctx.trace.info(format_args!("{server}: {e:#}"));
+                failures.push(format!("{server}: {e:#}"));
+                last_kind = kind;
+            }
+        }
+    }
+    Err(crate::error::Error::new(
+        last_kind,
+        format!(
+            "none of the {} servers accepted the connection ({})",
+            order.len(),
+            failures.join("; ")
+        ),
+    )
+    .into())
+}
+
+/// Fisher-Yates with std's per-process random hasher keys (pub has no RNG dependency).
+fn shuffle<T>(items: &mut [T]) {
+    use std::hash::{BuildHasher, Hasher};
+    let keys = std::collections::hash_map::RandomState::new();
+    for i in (1..items.len()).rev() {
+        let mut h = keys.build_hasher();
+        h.write_usize(i);
+        let j = (h.finish() % (i as u64 + 1)) as usize;
+        items.swap(i, j);
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ReceiveOptions {
     /// Stop after this many messages; `None` = until timeout.
@@ -200,6 +257,12 @@ pub trait Module: Send + Sync {
 
     fn verbs(&self) -> &'static [Verb];
 
+    /// Adjust a resolved endpoint to the protocol's URL conventions, before its settings are
+    /// checked or anything is shown: NATS reads `nats://TOKEN@host` as a token, not a user.
+    fn prepare_endpoint(&self, _ep: &mut Endpoint) -> Result<()> {
+        Ok(())
+    }
+
     /// Settings this module reads, beyond pub-core's own
     /// ([`crate::settings::CORE_SETTINGS`]). Used for validation and `pub config settings`.
     fn settings(&self) -> &'static [Setting] {
@@ -275,7 +338,8 @@ pub trait Module: Send + Sync {
     }
 
     /// Property names the protocol uses for its own headers; sending a property
-    /// with one of these names would change its meaning.
+    /// with one of these names would change its meaning. Matched ignoring case; a name
+    /// ending in `*` reserves every name with that prefix (`Nats-*`).
     fn reserved_property_names(&self) -> &'static [&'static str] {
         &[]
     }
@@ -531,9 +595,13 @@ impl Registry {
 
     /// Resolve a target with every configuration layer, including `[module]`.
     pub fn resolve_endpoint(&self, target: &str, cfg: &crate::config::Config) -> Result<Endpoint> {
-        Endpoint::resolve_with(target, cfg, &|scheme| {
+        let mut ep = Endpoint::resolve_with(target, cfg, &|scheme| {
             self.lookup(scheme).ok().map(|(m, _)| m.name())
-        })
+        })?;
+        if let Ok((m, _)) = self.lookup(&ep.scheme) {
+            m.prepare_endpoint(&mut ep)?;
+        }
+        Ok(ep)
     }
 
     pub fn module_named(&self, name: &str) -> Option<&dyn Module> {
@@ -623,6 +691,91 @@ mod tests {
         assert!(e.to_string().contains("does not support 'send'"));
         assert_eq!(crate::exit_code(&e), 1);
         assert!(r.lookup("amq").is_err());
+    }
+
+    /// Connects only to hosts named `up*`; `deny` refuses the credentials.
+    struct Picky(std::sync::Mutex<Vec<String>>);
+    struct Connected;
+    impl Session for Connected {}
+    impl Module for Picky {
+        fn name(&self) -> &'static str {
+            "picky"
+        }
+        fn description(&self) -> &'static str {
+            ""
+        }
+        fn schemes(&self) -> &'static [SchemeInfo] {
+            &[]
+        }
+        fn verbs(&self) -> &'static [Verb] {
+            &[Verb::Ping]
+        }
+        fn connect(&self, ep: &Endpoint, _: &Context) -> Result<Box<dyn Session>> {
+            self.0.lock().unwrap().push(ep.host.clone());
+            assert_eq!(ep.servers.len(), 1, "each attempt gets one server");
+            match ep.host.as_str() {
+                h if h.starts_with("up") => Ok(Box::new(Connected)),
+                "deny" => bail_kind!(Auth, "bad password"),
+                h => bail_kind!(Connect, "{h} is down"),
+            }
+        }
+    }
+
+    fn tried(url: &str) -> (std::result::Result<(), String>, Vec<String>) {
+        let m = Picky(Default::default());
+        let ep = Endpoint::parse(url).unwrap();
+        let ctx = Context {
+            trace: Trace::new(0),
+            scheme: SchemeInfo {
+                scheme: "x",
+                default_port: 1,
+                tls: false,
+            },
+        };
+        let r = connect_any(&m, &ep, &ctx)
+            .map(|_| ())
+            .map_err(|e| format!("{e:#}"));
+        (r, m.0.into_inner().unwrap())
+    }
+
+    #[test]
+    fn connect_any_tries_each_server() {
+        // In order: down ones are skipped until one connects; the rest aren't tried.
+        let (r, hosts) = tried("x://d1,d2,up1,up2?randomize=false");
+        assert!(r.is_ok());
+        assert_eq!(hosts, ["d1", "d2", "up1"]);
+        // Every server down: one error naming them all, with the last failure's kind.
+        let (r, hosts) = tried("x://d1:7,d2?randomize=false");
+        let e = r.unwrap_err();
+        assert_eq!(hosts, ["d1", "d2"]);
+        assert!(
+            e.contains("none of the 2 servers") && e.contains("d1:7: d1 is down"),
+            "{e}"
+        );
+        // Refused credentials stop at the first server that refuses them.
+        let (r, hosts) = tried("x://deny,up1?randomize=false");
+        assert_eq!(r.unwrap_err(), "bad password");
+        assert_eq!(hosts, ["deny"]);
+        // Shuffled by default: every server is still tried once.
+        let (r, mut hosts) = tried("x://d1,d2,d3,d4");
+        assert!(r.is_err());
+        hosts.sort();
+        assert_eq!(hosts, ["d1", "d2", "d3", "d4"]);
+    }
+
+    #[test]
+    fn shuffle_keeps_every_item_and_varies() {
+        let orders: std::collections::HashSet<Vec<u8>> = (0..50)
+            .map(|_| {
+                let mut v: Vec<u8> = (0..8).collect();
+                shuffle(&mut v);
+                let mut sorted = v.clone();
+                sorted.sort();
+                assert_eq!(sorted, (0..8).collect::<Vec<_>>());
+                v
+            })
+            .collect();
+        assert!(orders.len() > 1, "shuffle never changed the order");
     }
 
     #[test]

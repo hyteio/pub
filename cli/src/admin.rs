@@ -260,6 +260,15 @@ pub fn alias(registry: &Registry, cmd: AliasCmd) -> Result<()> {
                     },
                 ),
             ];
+            if ep.servers.len() > 1 {
+                let list: Vec<_> = ep.servers.iter().map(|s| s.to_string()).collect();
+                let order = if ep.prop_bool("randomize", true)? {
+                    "random order"
+                } else {
+                    "in this order"
+                };
+                rows.insert(5, ("servers", format!("{} ({order})", list.join(", "))));
+            }
             if let Some((m, s)) = module {
                 let verbs: Vec<_> = m.verbs().iter().map(|v| v.name()).collect();
                 rows.push(("commands", verbs.join(", ")));
