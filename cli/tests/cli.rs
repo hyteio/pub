@@ -191,7 +191,7 @@ fn exit_codes() {
     let code = |args: &[&str]| run(home.path(), args, None).status.code();
 
     // unsupported scheme / unknown alias / usage
-    assert_eq!(code(&["recv", "kafka://company.com/a"]), Some(1));
+    assert_eq!(code(&["browse", "nats://company.com/a"]), Some(1));
     assert_eq!(code(&["send", "jms.company.com", "-d", "x"]), Some(3));
     assert_eq!(code(&["send", "stomp://h", "-d", "x"]), Some(2));
 
@@ -2358,8 +2358,28 @@ fn kafka_send() {
         ]
     );
 
-    let o = run(home.path(), &["recv", &url], None);
-    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    // Reading back: browse to the end, recv from an offset; the key comes back, as group-id too.
+    let out = ok(&run(home.path(), &["browse", &url], None));
+    assert_eq!(out, "firstsecondthirdx", "raw bodies, back to back");
+    let out = ok(&run(
+        home.path(),
+        &[
+            "recv",
+            &format!("{url}?offset=earliest"),
+            "-n",
+            "1",
+            "-m",
+            "5s",
+            "-F",
+            "json",
+        ],
+        None,
+    ));
+    assert!(
+        out.contains(r#""key":"customer-42""#) && out.contains(r#""group-id":"customer-42""#),
+        "{out}"
+    );
+    assert!(out.contains(r#""region":"EU""#), "{out}");
     let o = run(
         home.path(),
         &["send", &cluster.url("/missing"), "-d", "x"],

@@ -14,6 +14,8 @@ miniz_oxide.workspace = true
 pub-core.workspace = true
 # SCRAM's HMAC and PBKDF2: the same ring that rustls uses.
 ring.workspace = true
+# zstd record batches, in pure Rust (no C library).
+ruzstd.workspace = true
 
 [features]
 # In-process Kafka broker used by tests.

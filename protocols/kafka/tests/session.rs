@@ -259,3 +259,194 @@ fn bootstrap_lists() {
             .contains(&("cluster_id".into(), "mock-cluster".into()))
     );
 }
+
+// ---- receiving and browsing
+
+use pub_core::module::ReceiveOptions;
+use pub_kafka::records::{Compression, Record};
+use std::time::Duration;
+
+fn rec(key: Option<&str>, value: &str) -> Record {
+    Record {
+        key: key.map(|k| k.as_bytes().to_vec()),
+        value: Some(value.as_bytes().to_vec()),
+        headers: Vec::new(),
+        timestamp: 1_700_000_000_000,
+    }
+}
+
+fn opts(count: Option<usize>, timeout_ms: u64) -> ReceiveOptions {
+    ReceiveOptions {
+        count,
+        timeout: Some(Duration::from_millis(timeout_ms)),
+        ack: true,
+        ..Default::default()
+    }
+}
+
+fn bodies(msgs: &[Message]) -> Vec<String> {
+    msgs.iter()
+        .map(|m| String::from_utf8_lossy(&m.body).into_owned())
+        .collect()
+}
+
+fn browse(url: &str, o: &ReceiveOptions) -> pub_core::Result<Vec<Message>> {
+    let mut s = connect(url)?;
+    let mut out = Vec::new();
+    s.browse(&Destination::new("orders"), o, &mut |m| {
+        out.push(m);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+#[test]
+fn browse_reads_every_partition_to_its_end() {
+    for compression in [Compression::None, Compression::Gzip, Compression::Zstd] {
+        let c = MockCluster::start(MockConfig {
+            fetch_compression: compression,
+            ..Default::default()
+        });
+        // Partitions 0 and 2 lead on node 1, 1 and 3 on node 2; batches of 3.
+        c.append(
+            "orders",
+            0,
+            (0..7).map(|i| rec(None, &format!("p0-{i}"))).collect(),
+        );
+        c.append("orders", 3, vec![rec(Some("k"), "p3-0")]);
+        let got = browse(&c.url(""), &opts(None, 5_000)).unwrap();
+        let mut b = bodies(&got);
+        b.sort();
+        let mut want: Vec<String> = (0..7).map(|i| format!("p0-{i}")).collect();
+        want.push("p3-0".into());
+        assert_eq!(b, want, "{compression:?}");
+        // Per partition, in offset order.
+        let p0: Vec<&Message> = got
+            .iter()
+            .filter(|m| m.protocol.contains(&("partition".into(), "0".into())))
+            .collect();
+        assert_eq!(p0[6].field(Field::MessageId), Some("orders-0@6"));
+        assert!(p0.windows(2).all(|w| w[0].body < w[1].body));
+    }
+}
+
+#[test]
+fn offsets_partition_and_count() {
+    let c = MockCluster::start(MockConfig::default());
+    c.append(
+        "orders",
+        2,
+        (0..10).map(|i| rec(None, &i.to_string())).collect(),
+    );
+    let b = |q: &str, o| bodies(&browse(&c.url(q), &o).unwrap());
+    assert_eq!(
+        b("?partition=2&offset=7", opts(None, 5_000)),
+        ["7", "8", "9"]
+    );
+    assert_eq!(b("?partition=2&offset=-2", opts(None, 5_000)), ["8", "9"]);
+    assert_eq!(b("?partition=2&offset=4", opts(Some(2), 5_000)), ["4", "5"]);
+    // Past the end: nothing to browse.
+    assert!(b("?partition=2&offset=99", opts(None, 5_000)).is_empty());
+    assert!(b("?partition=1", opts(None, 5_000)).is_empty());
+    let e = browse(&c.url("?partition=9"), &opts(None, 1_000)).unwrap_err();
+    assert_eq!(kind(&e), Some(ErrorKind::Usage));
+    let e = browse(&c.url("?offset=soon"), &opts(None, 1_000)).unwrap_err();
+    assert_eq!(kind(&e), Some(ErrorKind::Config));
+}
+
+#[test]
+fn received_fields_come_back() {
+    let c = MockCluster::start(MockConfig::default());
+    let mut s = connect(&c.url("?partition=1")).unwrap();
+    let mut m = Message::new("hello");
+    m.set_field(Field::Key, "customer-42").unwrap();
+    m.set_field(Field::CorrelationId, "c-1").unwrap();
+    m.set_field(Field::ContentType, "application/json").unwrap();
+    m.set_property("region", Value::String("EU".into()));
+    send(&mut s, "orders", &m).unwrap();
+    let got = browse(&c.url("?partition=1"), &opts(None, 5_000)).unwrap();
+    let r = &got[0];
+    assert_eq!(r.field(Field::Key), Some("customer-42"));
+    assert_eq!(r.field(Field::GroupId), Some("customer-42"), "mapped");
+    assert_eq!(r.field(Field::CorrelationId), Some("c-1"));
+    assert_eq!(r.field(Field::ContentType), Some("application/json"));
+    assert_eq!(r.field(Field::Destination), Some("orders"));
+    assert!(r.field(Field::Timestamp).is_some());
+    assert_eq!(
+        r.property("region").map(|v| v.to_string()),
+        Some("EU".into())
+    );
+    let unmapped = browse(
+        &c.url("?partition=1&map-group-id-to-key=false"),
+        &opts(None, 5_000),
+    )
+    .unwrap();
+    assert_eq!(unmapped[0].field(Field::GroupId), None);
+}
+
+#[test]
+fn recv_waits_for_new_records_from_latest() {
+    let c = MockCluster::start(MockConfig::default());
+    c.append("orders", 0, vec![rec(None, "old")]);
+    let url = c.url("");
+    let sender = {
+        let url = url.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            let mut s = connect(&url).unwrap();
+            for i in 0..3 {
+                send(&mut s, "orders", &Message::new(format!("new-{i}"))).unwrap();
+            }
+        })
+    };
+    let mut s = connect(&url).unwrap();
+    let mut got = Vec::new();
+    let n = s
+        .receive(
+            &Destination::new("orders"),
+            &opts(Some(3), 10_000),
+            &mut |m| {
+                got.push(m);
+                Ok(())
+            },
+        )
+        .unwrap();
+    sender.join().unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(bodies(&got), ["new-0", "new-1", "new-2"]);
+
+    // A timeout with nothing new ends it with none.
+    let mut none = 0;
+    s.receive(&Destination::new("orders"), &opts(None, 300), &mut |_| {
+        none += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(none, 0);
+    assert!(c.fetches() > 0);
+}
+
+#[test]
+fn selectors_are_refused() {
+    let c = MockCluster::start(MockConfig::default());
+    let mut s = connect(&c.url("")).unwrap();
+    let o = ReceiveOptions {
+        selector: Some("a = 1".into()),
+        ..opts(None, 100)
+    };
+    let e = s
+        .receive(&Destination::new("orders"), &o, &mut |_| Ok(()))
+        .unwrap_err();
+    assert_eq!(kind(&e), Some(ErrorKind::Unsupported));
+}
+
+#[test]
+fn zstd_sends() {
+    let c = MockCluster::start(MockConfig::default());
+    let mut s = connect(&c.url("?compression=zstd&partition=0")).unwrap();
+    send(&mut s, "orders", &Message::new("squeeze me".repeat(50))).unwrap();
+    assert_eq!(
+        c.records("orders", 0)[0].value.as_deref(),
+        Some("squeeze me".repeat(50).as_bytes())
+    );
+}

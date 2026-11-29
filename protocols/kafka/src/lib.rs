@@ -1,5 +1,6 @@
 //! Apache Kafka module for pub: `kafka://` and, for TLS, `kafkas://` / `kafka+ssl://`. Kafka 4.0
-//! and newer (KRaft). Sends (produce) and `ping` (cluster details); receiving isn't supported yet.
+//! and newer (KRaft). Sends (produce), receives and browses (reads partitions from an offset,
+//! without a consumer group), and `ping` (cluster details).
 
 pub mod protocol;
 pub mod records;
@@ -66,7 +67,13 @@ const SETTINGS: &[Setting] = &[
         "partition",
         SettingType::Count,
         None,
-        "send to this partition (default: from the key's hash, as Java does; no key: one at random)",
+        "send to, or read, this partition (default: send by the key's hash, as Java does, or one at random; read all)",
+    ),
+    setting(
+        "offset",
+        SettingType::Text,
+        None,
+        "where reading starts: earliest, latest, an offset, or -N for the last N (default: recv latest, browse earliest)",
     ),
     setting(
         "acks",
@@ -82,9 +89,9 @@ const SETTINGS: &[Setting] = &[
     ),
     setting(
         "compression",
-        SettingType::OneOf(&["none", "gzip"]),
+        SettingType::OneOf(&["none", "gzip", "zstd"]),
         Some("none"),
-        "compress record batches",
+        "compress sent record batches (received ones are read as they come: none, gzip or zstd)",
     ),
     setting(
         "client-id",
@@ -127,7 +134,7 @@ impl Module for KafkaModule {
     }
 
     fn description(&self) -> &'static str {
-        "Apache Kafka 4.0+ (send)"
+        "Apache Kafka 4.0+"
     }
 
     fn schemes(&self) -> &'static [SchemeInfo] {
@@ -135,7 +142,7 @@ impl Module for KafkaModule {
     }
 
     fn verbs(&self) -> &'static [Verb] {
-        &[Verb::Send, Verb::Ping]
+        &[Verb::Send, Verb::Receive, Verb::Browse, Verb::Ping]
     }
 
     fn settings(&self) -> &'static [Setting] {

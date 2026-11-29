@@ -1,22 +1,24 @@
 //! A tiny in-process Kafka cluster for tests (feature `mock`): two brokers on two localhost
 //! ports, partition leadership alternating between them, ApiVersions, SASL (PLAIN and SCRAM, with
-//! the broker's habit of closing the connection after refusing a mechanism), Metadata and Produce
-//! (batches checked and stored). [`MockConfig`] adds failures: a leader change, a denied topic, an
+//! the broker's habit of closing the connection after refusing a mechanism), Metadata, Produce
+//! (batches checked and stored), ListOffsets and Fetch (stored records, a few per batch, waiting
+//! up to the request's MaxWaitMs for new ones). [`MockConfig`] adds failures: a leader change, a denied topic, an
 //! old broker.
 
 use std::collections::HashMap;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use pub_core::transport::Stream;
 use pub_core::{Connection, Trace};
 
 use crate::protocol::{
-    self, API_SASL_AUTHENTICATE, API_VERSIONS, ApiVersions, Broker, KafkaCodec, Metadata,
-    PartitionMetadata, Produced, Request, Response, TopicMetadata,
+    self, API_SASL_AUTHENTICATE, API_VERSIONS, ApiVersions, Broker, FetchedPartition, KafkaCodec,
+    Metadata, PartitionMetadata, PartitionOffset, Produced, Request, Response, TopicMetadata,
 };
-use crate::records::{Record, decode_batches};
+use crate::records::{Compression, Record, decode_batches, encode_batch};
 use crate::sasl::{Mechanism, ScramServer};
 
 #[derive(Debug, Clone)]
@@ -31,6 +33,10 @@ pub struct MockConfig {
     pub denied: Vec<String>,
     /// Advertise only Produce v0-8, like a pre-4.0 broker.
     pub old_broker: bool,
+    /// How fetched batches are compressed.
+    pub fetch_compression: Compression,
+    /// Records per fetched batch.
+    pub batch_size: usize,
 }
 
 impl Default for MockConfig {
@@ -41,6 +47,8 @@ impl Default for MockConfig {
             leader_moves_once: false,
             denied: Vec::new(),
             old_broker: false,
+            fetch_compression: Compression::None,
+            batch_size: 3,
         }
     }
 }
@@ -56,6 +64,7 @@ struct State {
     handshakes: Vec<String>,
     /// Client ids seen.
     client_ids: Vec<String>,
+    fetches: usize,
 }
 
 pub struct MockCluster {
@@ -134,6 +143,20 @@ impl MockCluster {
     pub fn client_ids(&self) -> Vec<String> {
         self.state.lock().unwrap().client_ids.clone()
     }
+
+    /// Store `records` on a partition, as if produced.
+    pub fn append(&self, topic: &str, partition: i32, records: Vec<Record>) {
+        let mut st = self.state.lock().unwrap();
+        st.logs
+            .entry((topic.to_string(), partition))
+            .or_default()
+            .extend(records);
+    }
+
+    /// Fetch requests answered.
+    pub fn fetches(&self) -> usize {
+        self.state.lock().unwrap().fetches
+    }
 }
 
 /// Partition `p`'s leader: node 1 for even partitions, node 2 for odd.
@@ -182,6 +205,8 @@ fn serve(
                         error: 0,
                         apis: vec![
                             produce,
+                            (1, 4, 17),
+                            (2, 1, 10),
                             (3, 0, 13),
                             (17, 0, 1),
                             (API_VERSIONS, 0, 4),
@@ -302,6 +327,87 @@ fn serve(
                         controller: 1,
                         topics,
                     }),
+                )?;
+            }
+            Request::ListOffsets { topic, partitions } => {
+                let s = st.lock().unwrap();
+                let out = partitions
+                    .iter()
+                    .map(|(p, ts)| {
+                        let len = s.logs.get(&(topic.clone(), *p)).map_or(0, Vec::len) as i64;
+                        let (error, offset) = if leader_of(*p) != node {
+                            (protocol::NOT_LEADER_OR_FOLLOWER, -1)
+                        } else if *ts == protocol::EARLIEST {
+                            (0, 0)
+                        } else {
+                            (0, len)
+                        };
+                        PartitionOffset {
+                            partition: *p,
+                            error,
+                            offset,
+                        }
+                    })
+                    .collect();
+                drop(s);
+                reply(&mut conn, Response::ListOffsets(out))?;
+            }
+            Request::Fetch {
+                max_wait_ms,
+                topic,
+                partitions,
+                ..
+            } => {
+                let until = Instant::now() + Duration::from_millis(max_wait_ms.max(0) as u64);
+                let out = loop {
+                    let mut s = st.lock().unwrap();
+                    let mut any = false;
+                    let mut out = Vec::new();
+                    for (p, offset) in &partitions {
+                        let log = s
+                            .logs
+                            .get(&(topic.clone(), *p))
+                            .cloned()
+                            .unwrap_or_default();
+                        let len = log.len() as i64;
+                        let mut fp = FetchedPartition {
+                            partition: *p,
+                            high_watermark: len,
+                            ..Default::default()
+                        };
+                        if leader_of(*p) != node {
+                            fp.error = protocol::NOT_LEADER_OR_FOLLOWER;
+                        } else if *offset > len || *offset < 0 {
+                            fp.error = protocol::OFFSET_OUT_OF_RANGE;
+                        } else {
+                            // Batches start at multiples of batch_size, as if produced that
+                            // way: a fetch from the middle of one gets the whole batch.
+                            let first = (*offset as usize / cfg.batch_size) * cfg.batch_size;
+                            for chunk_start in (first..log.len()).step_by(cfg.batch_size) {
+                                let end = (chunk_start + cfg.batch_size).min(log.len());
+                                let mut b =
+                                    encode_batch(&log[chunk_start..end], cfg.fetch_compression)?;
+                                b[..8].copy_from_slice(&(chunk_start as i64).to_be_bytes());
+                                fp.records.extend_from_slice(&b);
+                                any = true;
+                            }
+                        }
+                        any |= fp.error != 0;
+                        out.push(fp);
+                    }
+                    if any || Instant::now() >= until {
+                        s.fetches += 1;
+                        break out;
+                    }
+                    drop(s);
+                    thread::sleep(Duration::from_millis(10));
+                };
+                reply(
+                    &mut conn,
+                    Response::Fetch {
+                        error: 0,
+                        partitions: out,
+                    },
                 )?;
             }
             Request::Produce {

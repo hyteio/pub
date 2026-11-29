@@ -3,6 +3,28 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
+## 1.2.0 (unreleased)
+
+### New protocols
+
+- **NATS** (`nats://`, `natss://`, `nats+tls://`): `send`, `recv` and `ping` for core NATS, with
+  wildcards, queue groups, headers, and logins by user and password, token, NKEY or `.creds` file.
+  See [NATS](protocols/nats.md).
+- **Apache Kafka** 4.0 and newer (`kafka://`, `kafkas://`, `kafka+ssl://`): `send`, `recv`,
+  `browse` and `ping`. Records go to their partition's leader, with the same partition per key as
+  Java's producer; `acks`, gzip and zstd, and SASL PLAIN and SCRAM logins. Reading takes no
+  consumer group (nothing is committed) and starts where `offset` says: `earliest`, `latest`, an
+  offset, or the last N records. See [Apache Kafka](protocols/kafka.md).
+
+### Everything else
+
+- **Several servers in one URL**, for every protocol: `nats://n1,nats://n2` or
+  `amq://mq1:61616,mq2:61616/queue/orders`. pub connects to the first that accepts, in random order
+  unless `randomize = false`. See [Several servers](targets.md#several-servers).
+- A new message field, `key` (`-H 'key: …'`), kept in captured and replayed messages: Kafka's record
+  key. Other protocols can't carry it.
+- TLS can start partway through a connection, as NATS needs; all the TLS settings apply.
+
 ## 1.0.4
 
 ### Documentation

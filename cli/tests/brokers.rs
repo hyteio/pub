@@ -2797,6 +2797,130 @@ fn kafka_partitions_match_java() {
     }
 }
 
+/// Kafka's Java console producer: `key|value` lines, with a compression codec.
+fn kafka_produce_java(topic: &str, codec: &str, lines: &[&str]) {
+    let mut child = Command::new("docker")
+        .args([
+            "exec",
+            "-i",
+            &env("PUB_IT_KAFKA_CONTAINER"),
+            "/opt/kafka/bin/kafka-console-producer.sh",
+            "--bootstrap-server",
+            "localhost:9096",
+            "--topic",
+            topic,
+            "--compression-codec",
+            codec,
+            "--reader-property",
+            "parse.key=true",
+            "--reader-property",
+            "key.separator=|",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = lines.join("\n");
+    input.push('\n');
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let o = child.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
+/// Browse and receive: records from Java's producer (zstd) and pub's (gzip, zstd), over plain
+/// TCP, TLS and SASL; recv waits for new records; LZ4 is refused by name.
+#[test]
+#[ignore]
+fn kafka_receive() {
+    let topic = unique("kafkarecv").replace('.', "-");
+    kafka_topic(&topic, 2);
+    let plain = format!("{}/{topic}", env("PUB_IT_KAFKA"));
+    kafka_produce_java(&topic, "zstd", &["k1|java-1", "k2|java-2", "k1|java-3"]);
+    for c in ["gzip", "zstd"] {
+        ok(&[
+            "send",
+            &format!("{plain}?compression={c}"),
+            "-d",
+            &format!("pub-{c}"),
+            "-H",
+            "key: k1",
+            "-H",
+            "correlation-id: c-1",
+            "-P",
+            "region=EU",
+        ]);
+    }
+
+    let out = ok(&["browse", &plain, "-F", "json"]);
+    let docs: Vec<&str> = out.lines().collect();
+    assert_eq!(docs.len(), 5, "{out}");
+    for v in ["java-1", "java-2", "java-3", "pub-gzip", "pub-zstd"] {
+        assert!(out.contains(v), "{v}: {out}");
+    }
+    // k1's records share a partition, in the order they were sent.
+    let k1: Vec<&str> = docs
+        .iter()
+        .filter(|d| d.contains(r#""key":"k1""#))
+        .copied()
+        .collect();
+    assert_eq!(k1.len(), 4, "{out}");
+    let pos = |v: &str| k1.iter().position(|d| d.contains(v)).unwrap();
+    assert!(pos("java-1") < pos("java-3") && pos("java-3") < pos("pub-gzip"));
+    let pubbed = k1[pos("pub-zstd")];
+    for want in [
+        r#""correlation-id":"c-1""#,
+        r#""region":"EU""#,
+        r#""group-id":"k1""#,
+    ] {
+        assert!(pubbed.contains(want), "{want}: {pubbed}");
+    }
+
+    // The last record of each partition, over TLS and over SASL.
+    let ca = env("PUB_IT_CA");
+    let tls = ok(&[
+        "browse",
+        &format!("{}/{topic}?ca-file={ca}&offset=-1", env("PUB_IT_KAFKA_TLS")),
+    ]);
+    assert!(tls.contains("pub-zstd"), "{tls}");
+    let sasl = ok(&[
+        "browse",
+        &format!("{}/{topic}?offset=-1", env("PUB_IT_KAFKA_SASL")),
+    ]);
+    assert!(sasl.contains("pub-zstd"), "{sasl}");
+
+    // recv starts at the end and waits for what's sent next.
+    let home = tempfile::tempdir().unwrap();
+    let recv = Command::new(env!("CARGO_BIN_EXE_pub"))
+        .args(["recv", &plain, "-n", "1", "-m", "20s"])
+        .env("PUB_HOME", home.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    ok(&["send", &plain, "-d", "live"]);
+    let o = recv.wait_with_output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "live");
+
+    let lz4 = unique("kafkalz4").replace('.', "-");
+    kafka_topic(&lz4, 1);
+    kafka_produce_java(&lz4, "lz4", &["k|v"]);
+    let o = pub_cmd(&["browse", &format!("{}/{lz4}", env("PUB_IT_KAFKA"))], None);
+    assert!(
+        !o.status.success() && stderr(&o).contains("LZ4"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 /// A bootstrap list where the first server is down.
 #[test]
 #[ignore]
@@ -2816,7 +2940,7 @@ fn kafka_bootstrap_list() {
     assert!(o.status.success(), "{}", stderr(&o));
 }
 
-/// Redpanda, a second implementation of the Kafka protocol.
+/// Redpanda, a second implementation of the Kafka protocol: send, then browse back.
 #[test]
 #[ignore]
 fn redpanda_send() {
@@ -2854,4 +2978,14 @@ fn redpanda_send() {
         "%k %v\n",
     ]);
     assert_eq!(out.trim(), "customer-42 hello");
+    let out = ok(&[
+        "browse",
+        &format!("{}/{topic}?compression=zstd", env("PUB_IT_REDPANDA")),
+        "-F",
+        "json",
+    ]);
+    assert!(
+        out.contains(r#""key":"customer-42""#) && out.contains("hello"),
+        "{out}"
+    );
 }

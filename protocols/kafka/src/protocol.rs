@@ -1,6 +1,6 @@
 //! The Kafka requests pub makes, at fixed versions within Kafka 4.0's ranges (from the 4.0.0
-//! message definitions): ApiVersions v3, Metadata v12, Produce v9, SaslHandshake v1,
-//! SaslAuthenticate v2. Both directions are here: the session encodes requests and decodes
+//! message definitions): ApiVersions v3, Metadata v12, Produce v9, Fetch v12 (the last with
+//! topic names rather than ids), ListOffsets v6, SaslHandshake v1, SaslAuthenticate v2. Both directions are here: the session encodes requests and decodes
 //! responses; the tests' mock broker does the reverse.
 //!
 //! Every message is a 4-byte size and a body. Request headers: api key, version, correlation id,
@@ -13,6 +13,8 @@ use pub_core::{Codec, Decoded, Result, bail_kind};
 use crate::wire::{Reader, Writer};
 
 pub const API_PRODUCE: i16 = 0;
+pub const API_FETCH: i16 = 1;
+pub const API_LIST_OFFSETS: i16 = 2;
 pub const API_METADATA: i16 = 3;
 pub const API_SASL_HANDSHAKE: i16 = 17;
 pub const API_VERSIONS: i16 = 18;
@@ -21,6 +23,8 @@ pub const API_SASL_AUTHENTICATE: i16 = 36;
 /// (api key, version pub uses, first flexible version)
 const VERSIONS: &[(i16, i16, i16)] = &[
     (API_PRODUCE, 9, 9),
+    (API_FETCH, 12, 12),
+    (API_LIST_OFFSETS, 6, 6),
     (API_METADATA, 12, 9),
     (API_SASL_HANDSHAKE, 1, i16::MAX),
     (API_VERSIONS, 3, 3),
@@ -41,6 +45,8 @@ fn flexible(api: i16, version: i16) -> bool {
 pub fn api_name(api: i16) -> &'static str {
     match api {
         API_PRODUCE => "Produce",
+        API_FETCH => "Fetch",
+        API_LIST_OFFSETS => "ListOffsets",
         API_METADATA => "Metadata",
         API_SASL_HANDSHAKE => "SaslHandshake",
         API_VERSIONS => "ApiVersions",
@@ -49,8 +55,13 @@ pub fn api_name(api: i16) -> &'static str {
     }
 }
 
-/// The APIs pub needs, as (key, version): checked against the broker's ApiVersions.
+/// The APIs every command needs: checked against the broker's ApiVersions. (Receiving checks
+/// Fetch and ListOffsets when it starts.)
 pub const REQUIRED: &[i16] = &[API_PRODUCE, API_METADATA];
+
+/// ListOffsets timestamps that mean the first and the next offset.
+pub const EARLIEST: i64 = -2;
+pub const LATEST: i64 = -1;
 
 // ---- framing
 
@@ -113,9 +124,25 @@ pub enum Request {
         partition: i32,
         records: Vec<u8>,
     },
+    /// Read `topic`'s partitions from offsets: (partition, offset).
+    Fetch {
+        max_wait_ms: i32,
+        max_bytes: i32,
+        topic: String,
+        partitions: Vec<(i32, i64)>,
+    },
+    /// Offsets of `topic`'s partitions at timestamps ([`EARLIEST`], [`LATEST`]): (partition,
+    /// timestamp).
+    ListOffsets {
+        topic: String,
+        partitions: Vec<(i32, i64)>,
+    },
     SaslHandshake(String),
     SaslAuthenticate(Vec<u8>),
 }
+
+/// The most a Fetch asks for from one partition.
+pub const PARTITION_MAX_BYTES: i32 = 1 << 20;
 
 impl Request {
     pub fn api(&self) -> i16 {
@@ -123,6 +150,8 @@ impl Request {
             Request::ApiVersions => API_VERSIONS,
             Request::Metadata(_) => API_METADATA,
             Request::Produce { .. } => API_PRODUCE,
+            Request::Fetch { .. } => API_FETCH,
+            Request::ListOffsets { .. } => API_LIST_OFFSETS,
             Request::SaslHandshake(_) => API_SASL_HANDSHAKE,
             Request::SaslAuthenticate(_) => API_SASL_AUTHENTICATE,
         }
@@ -181,6 +210,47 @@ impl Request {
                     .no_tags() // topic
                     .no_tags();
             }
+            Request::Fetch {
+                max_wait_ms,
+                max_bytes,
+                topic,
+                partitions,
+            } => {
+                w.i32(-1) // ReplicaId: a consumer
+                    .i32(*max_wait_ms)
+                    .i32(1) // MinBytes: answer as soon as there's anything
+                    .i32(*max_bytes)
+                    .i8(0) // IsolationLevel: read uncommitted, as Java's default
+                    .i32(0) // SessionId: no fetch session
+                    .i32(-1) // SessionEpoch: full fetch
+                    .compact_len(Some(1))
+                    .compact_string(Some(topic))
+                    .compact_len(Some(partitions.len()));
+                for (p, offset) in partitions {
+                    w.i32(*p)
+                        .i32(-1) // CurrentLeaderEpoch
+                        .i64(*offset)
+                        .i32(-1) // LastFetchedEpoch
+                        .i64(-1) // LogStartOffset (followers only)
+                        .i32(PARTITION_MAX_BYTES)
+                        .no_tags();
+                }
+                w.no_tags() // topic
+                    .compact_len(Some(0)) // ForgottenTopicsData
+                    .compact_string(Some("")) // RackId
+                    .no_tags();
+            }
+            Request::ListOffsets { topic, partitions } => {
+                w.i32(-1) // ReplicaId
+                    .i8(0) // IsolationLevel
+                    .compact_len(Some(1))
+                    .compact_string(Some(topic))
+                    .compact_len(Some(partitions.len()));
+                for (p, ts) in partitions {
+                    w.i32(*p).i32(-1).i64(*ts).no_tags();
+                }
+                w.no_tags().no_tags();
+            }
             Request::SaslHandshake(m) => {
                 w.string(Some(m));
             }
@@ -235,6 +305,52 @@ impl Request {
                     partition,
                     records,
                 }
+            }
+            API_FETCH => {
+                let _replica = r.i32()?;
+                let max_wait_ms = r.i32()?;
+                let _min_bytes = r.i32()?;
+                let max_bytes = r.i32()?;
+                let _isolation = r.i8()?;
+                let _session = r.i32()?;
+                let _epoch = r.i32()?;
+                let mut topic = String::new();
+                let mut partitions = Vec::new();
+                for _ in 0..r.compact_len()?.unwrap_or(0) {
+                    topic = r.compact_string()?.unwrap_or_default();
+                    for _ in 0..r.compact_len()?.unwrap_or(0) {
+                        let p = r.i32()?;
+                        let _leader_epoch = r.i32()?;
+                        let offset = r.i64()?;
+                        r.raw(4 + 8 + 4)?; // last fetched epoch, log start, max bytes
+                        r.skip_tags()?;
+                        partitions.push((p, offset));
+                    }
+                    r.skip_tags()?;
+                }
+                Request::Fetch {
+                    max_wait_ms,
+                    max_bytes,
+                    topic,
+                    partitions,
+                }
+            }
+            API_LIST_OFFSETS => {
+                let _replica = r.i32()?;
+                let _isolation = r.i8()?;
+                let mut topic = String::new();
+                let mut partitions = Vec::new();
+                for _ in 0..r.compact_len()?.unwrap_or(0) {
+                    topic = r.compact_string()?.unwrap_or_default();
+                    for _ in 0..r.compact_len()?.unwrap_or(0) {
+                        let p = r.i32()?;
+                        let _epoch = r.i32()?;
+                        partitions.push((p, r.i64()?));
+                        r.skip_tags()?;
+                    }
+                    r.skip_tags()?;
+                }
+                Request::ListOffsets { topic, partitions }
             }
             API_SASL_HANDSHAKE => Request::SaslHandshake(r.string()?.unwrap_or_default()),
             API_SASL_AUTHENTICATE => {
@@ -292,11 +408,35 @@ pub struct Produced {
     pub message: Option<String>,
 }
 
+/// One partition of a Fetch response.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FetchedPartition {
+    pub partition: i32,
+    pub error: i16,
+    pub high_watermark: i64,
+    pub log_start: i64,
+    /// Record batches; the last may be cut short.
+    pub records: Vec<u8>,
+}
+
+/// One partition of a ListOffsets response.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartitionOffset {
+    pub partition: i32,
+    pub error: i16,
+    pub offset: i64,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Response {
     ApiVersions(ApiVersions),
     Metadata(Metadata),
     Produce(Produced),
+    Fetch {
+        error: i16,
+        partitions: Vec<FetchedPartition>,
+    },
+    ListOffsets(Vec<PartitionOffset>),
     SaslHandshake {
         error: i16,
         mechanisms: Vec<String>,
@@ -373,6 +513,41 @@ impl Response {
                     .no_tags()
                     .i32(0)
                     .no_tags();
+            }
+            Response::Fetch { error, partitions } => {
+                w.i32(0) // throttle
+                    .i16(*error)
+                    .i32(0) // session id
+                    .compact_len(Some(1))
+                    .compact_string(Some("topic"))
+                    .compact_len(Some(partitions.len()));
+                for p in partitions {
+                    w.i32(p.partition)
+                        .i16(p.error)
+                        .i64(p.high_watermark)
+                        .i64(p.high_watermark) // last stable offset
+                        .i64(p.log_start)
+                        .compact_len(None) // aborted transactions
+                        .i32(-1) // preferred read replica
+                        .compact_bytes(Some(&p.records))
+                        .no_tags();
+                }
+                w.no_tags().no_tags();
+            }
+            Response::ListOffsets(partitions) => {
+                w.i32(0)
+                    .compact_len(Some(1))
+                    .compact_string(Some("topic"))
+                    .compact_len(Some(partitions.len()));
+                for p in partitions {
+                    w.i32(p.partition)
+                        .i16(p.error)
+                        .i64(-1)
+                        .i64(p.offset)
+                        .i32(-1)
+                        .no_tags();
+                }
+                w.no_tags().no_tags();
             }
             Response::SaslHandshake { error, mechanisms } => {
                 w.i16(*error).i32(mechanisms.len() as i32);
@@ -510,6 +685,62 @@ impl Response {
                     message: Some("the broker's Produce response had no partition".into()),
                 }))
             }
+            API_FETCH => {
+                let _throttle = r.i32()?;
+                let error = r.i16()?;
+                let _session = r.i32()?;
+                let mut partitions = Vec::new();
+                for _ in 0..r.compact_len()?.unwrap_or(0) {
+                    let _topic = r.compact_string()?;
+                    for _ in 0..r.compact_len()?.unwrap_or(0) {
+                        let partition = r.i32()?;
+                        let error = r.i16()?;
+                        let high_watermark = r.i64()?;
+                        let _last_stable = r.i64()?;
+                        let log_start = r.i64()?;
+                        for _ in 0..r.compact_len()?.unwrap_or(0) {
+                            r.raw(16)?; // producer id, first offset
+                            r.skip_tags()?;
+                        }
+                        let _preferred_replica = r.i32()?;
+                        let records = r.compact_bytes()?.unwrap_or_default().to_vec();
+                        r.skip_tags()?;
+                        partitions.push(FetchedPartition {
+                            partition,
+                            error,
+                            high_watermark,
+                            log_start,
+                            records,
+                        });
+                    }
+                    r.skip_tags()?;
+                }
+                r.skip_tags()?;
+                Response::Fetch { error, partitions }
+            }
+            API_LIST_OFFSETS => {
+                let _throttle = r.i32()?;
+                let mut out = Vec::new();
+                for _ in 0..r.compact_len()?.unwrap_or(0) {
+                    let _topic = r.compact_string()?;
+                    for _ in 0..r.compact_len()?.unwrap_or(0) {
+                        let partition = r.i32()?;
+                        let error = r.i16()?;
+                        let _timestamp = r.i64()?;
+                        let offset = r.i64()?;
+                        let _epoch = r.i32()?;
+                        r.skip_tags()?;
+                        out.push(PartitionOffset {
+                            partition,
+                            error,
+                            offset,
+                        });
+                    }
+                    r.skip_tags()?;
+                }
+                r.skip_tags()?;
+                Response::ListOffsets(out)
+            }
             API_SASL_HANDSHAKE => {
                 let error = r.i16()?;
                 let mut mechanisms = Vec::new();
@@ -538,6 +769,7 @@ impl Response {
 
 pub const UNKNOWN_SERVER_ERROR: i16 = -1;
 pub const NONE: i16 = 0;
+pub const OFFSET_OUT_OF_RANGE: i16 = 1;
 pub const UNKNOWN_TOPIC_OR_PARTITION: i16 = 3;
 pub const LEADER_NOT_AVAILABLE: i16 = 5;
 pub const NOT_LEADER_OR_FOLLOWER: i16 = 6;
@@ -552,6 +784,8 @@ pub const CLUSTER_AUTHORIZATION_FAILED: i16 = 31;
 pub const UNSUPPORTED_SASL_MECHANISM: i16 = 33;
 pub const ILLEGAL_SASL_STATE: i16 = 34;
 pub const UNSUPPORTED_VERSION: i16 = 35;
+pub const FENCED_LEADER_EPOCH: i16 = 74;
+pub const UNKNOWN_LEADER_EPOCH: i16 = 75;
 pub const INVALID_RECORD: i16 = 87;
 pub const SASL_AUTHENTICATION_FAILED: i16 = 58;
 
@@ -559,6 +793,7 @@ pub const SASL_AUTHENTICATION_FAILED: i16 = 58;
 pub fn error(code: i16, context: &str, message: Option<&str>) -> anyhow::Error {
     let detail = message.map(|m| format!(": {m}")).unwrap_or_default();
     let name = match code {
+        OFFSET_OUT_OF_RANGE => "OFFSET_OUT_OF_RANGE",
         UNKNOWN_TOPIC_OR_PARTITION => "UNKNOWN_TOPIC_OR_PARTITION",
         LEADER_NOT_AVAILABLE => "LEADER_NOT_AVAILABLE",
         NOT_LEADER_OR_FOLLOWER => "NOT_LEADER_OR_FOLLOWER",
@@ -584,7 +819,9 @@ pub fn error(code: i16, context: &str, message: Option<&str>) -> anyhow::Error {
     };
     let text = format!("{context}: {what}{detail}");
     match code {
-        UNKNOWN_TOPIC_OR_PARTITION | INVALID_TOPIC => pub_core::err!(Usage, "{text}"),
+        UNKNOWN_TOPIC_OR_PARTITION | INVALID_TOPIC | OFFSET_OUT_OF_RANGE => {
+            pub_core::err!(Usage, "{text}")
+        }
         TOPIC_AUTHORIZATION_FAILED | CLUSTER_AUTHORIZATION_FAILED | SASL_AUTHENTICATION_FAILED => {
             pub_core::err!(Auth, "{text}")
         }
@@ -617,6 +854,16 @@ mod tests {
             topic: "orders".into(),
             partition: 2,
             records: vec![1, 2, 3],
+        });
+        round_trip(Request::Fetch {
+            max_wait_ms: 500,
+            max_bytes: 1 << 20,
+            topic: "orders".into(),
+            partitions: vec![(0, 5), (3, 0)],
+        });
+        round_trip(Request::ListOffsets {
+            topic: "orders".into(),
+            partitions: vec![(0, EARLIEST), (1, LATEST)],
         });
         round_trip(Request::SaslHandshake("SCRAM-SHA-512".into()));
         round_trip(Request::SaslAuthenticate(b"n,,n=u,r=x".to_vec()));
@@ -672,6 +919,27 @@ mod tests {
                     base_offset: 42,
                     message: None,
                 }),
+            ),
+            (
+                API_FETCH,
+                Response::Fetch {
+                    error: 0,
+                    partitions: vec![FetchedPartition {
+                        partition: 1,
+                        error: 0,
+                        high_watermark: 10,
+                        log_start: 2,
+                        records: vec![1, 2, 3],
+                    }],
+                },
+            ),
+            (
+                API_LIST_OFFSETS,
+                Response::ListOffsets(vec![PartitionOffset {
+                    partition: 0,
+                    error: 0,
+                    offset: 7,
+                }]),
             ),
             (
                 API_SASL_HANDSHAKE,

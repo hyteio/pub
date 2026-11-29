@@ -3,11 +3,13 @@
 `kafka://broker[:9092]/topic`, and `kafkas://` or `kafka+ssl://` for TLS (port 9093). Kafka 4.0 and
 newer (KRaft); older brokers are refused with a clear message.
 
-Commands: `send`, `ping`. Receiving isn't supported yet.
+Commands: `send`, `recv`, `browse`, `ping`.
 
 ```bash
 pub send kafka://broker:9092/orders -d '{"id":1}' -t application/json -H 'key: customer-42'
 pub send 'kafka://b1:9092,b2:9092,b3:9092/orders' -f order.json
+pub browse 'kafka://broker:9092/orders?offset=-10' -F json
+pub recv kafka://broker:9092/orders -n 0 -m 1m
 pub ping kafka://broker:9092
 ```
 
@@ -19,10 +21,11 @@ Several servers are the bootstrap list (`bootstrap.servers`); see
 |---|---|---|
 | `record-key` | – | the key for messages without their own |
 | `map-group-id-to-key` | `true` | a message's `group-id` is its key when it has none |
-| `partition` | – | send to this partition (default: from the key, below) |
+| `partition` | – | send to this partition (default: from the key, below); read only this one (default: all) |
+| `offset` | – | where reading starts (below) |
 | `acks` | `all` | `all`: every in-sync replica has the record; `1`: the leader has it; `0`: no acknowledgement |
 | `request-timeout` | `30s` | how long the broker may take to acknowledge |
-| `compression` | `none` | or `gzip` |
+| `compression` | `none` | for sending: `gzip` or `zstd` |
 | `client-id` | `pub` | Kafka's `client.id`: the name in broker logs and quotas |
 | `sasl-mechanism` | `auto` | `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512` (below) |
 
@@ -50,6 +53,33 @@ partition count), so pub's records land where other producers' records with the 
 Without a key or `partition`, pub picks one partition at random and sends a command's records to
 it. `-v` shows each record's partition and offset.
 
+## Reading
+
+`recv` and `browse` read a topic's partitions directly, **without a consumer group**: nothing is
+committed and no group is joined, so reading changes nothing on the broker and other consumers
+aren't affected. Run them as often as you like.
+
+- `browse` reads from the start (`offset=earliest`) to the end the partitions had when it started,
+  then stops.
+- `recv` starts at the end (`offset=latest`) and waits for new records, until `-n` records or
+  `-m` time, as for a topic subscription elsewhere. Without a group, Kafka doesn't remember where
+  it stopped: the next `recv` starts at the end again.
+
+`offset` changes where both start:
+
+| `offset` | |
+|---|---|
+| `earliest` | the oldest record each partition still has |
+| `latest` | after the newest: only records sent from now on |
+| a number, `offset=1500` | that offset in each partition (usually with `partition`) |
+| `-N`, `offset=-10` | the last N records of each partition |
+
+Records come in order within a partition; with several partitions, their records are
+interleaved. Compressed records are read as they come: gzip and zstd (not Snappy or LZ4, which
+are an error naming the codec). pub reads uncommitted records too, as Java's consumer does by
+default. A topic's record keys don't need to be text, but pub shows them as text (invalid UTF-8
+replaced). Message selectors aren't supported: Kafka has none.
+
 ## Messages
 
 | pub | Kafka |
@@ -59,7 +89,14 @@ it. `-v` shows each record's partition and offset.
 | `content-type` (`-t`) | the `content-type` header |
 | `correlation-id`, `reply-to`, `type`, `group-seq` | headers of those names (Kafka has no equivalents) |
 | properties (`-P`) and `-H` protocol headers | headers, values as UTF-8 strings |
-| the send time | the record timestamp (CreateTime) |
+| the send time; received: `timestamp` | the record timestamp |
+| received: `message-id` | `topic-partition@offset`, e.g. `orders-0@42` |
+| received: protocol headers `partition`, `offset` | where the record is; `tombstone: true` for a record with no value |
+
+A received record's key is its `key` and, while `map-group-id-to-key` is on, its `group-id` too
+(unless a `group-id` header says otherwise), so a Kafka record replayed to ActiveMQ keeps its
+grouping. Headers named like pub's fields (`content-type`, `correlation-id`, …) are those fields
+again; the others are properties, as strings.
 
 Fields that change how a message is delivered (`priority`, `ttl`, `persistent`, `delivery-delay`)
 aren't carried, since Kafka wouldn't honour them: like any field a protocol can't carry, they're

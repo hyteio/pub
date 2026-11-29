@@ -229,10 +229,11 @@ Destination options, passed through to the broker:
 |---|---|---|---|
 | `record-key` | string | – | record key for messages without their own (-H 'key: ...'): same key, same partition, in order |
 | `map-group-id-to-key` | bool | `true` | use a message's group-id as its key when it has none (JMS message groups become partitioning) |
-| `partition` | count | – | send to this partition (default: from the key's hash, as Java does; no key: one at random) |
+| `partition` | count | – | send to, or read, this partition (default: send by the key's hash, as Java does, or one at random; read all) |
+| `offset` | string | – | where reading starts: earliest, latest, an offset, or -N for the last N (default: recv latest, browse earliest) |
 | `acks` | choice | `all` | all: every in-sync replica has it; 1: the leader has it; 0: no acknowledgement |
 | `request-timeout` | duration | `30s` | how long the broker may take to acknowledge a send |
-| `compression` | choice | `none` | compress record batches |
+| `compression` | choice | `none` | compress sent record batches (received ones are read as they come: none, gzip or zstd) |
 | `client-id` | string | `pub` | Kafka client.id: the name in broker logs and quotas |
 | `sasl-mechanism` | choice | `auto` | with a user and password: auto prefers SCRAM-SHA-512, then SCRAM-SHA-256, then PLAIN (over TLS only) |
 
