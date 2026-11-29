@@ -1,0 +1,23 @@
+[package]
+name = "pub-kafka"
+publish = false
+description = "Apache Kafka module for pub"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+# gzip compression of record batches (already used by OpenWire).
+miniz_oxide.workspace = true
+pub-core.workspace = true
+# SCRAM's HMAC and PBKDF2: the same ring that rustls uses.
+ring.workspace = true
+
+[features]
+# In-process Kafka broker used by tests.
+mock = []
+
+[dev-dependencies]
+pub-kafka = { path = ".", features = ["mock"] }

@@ -15,6 +15,7 @@ pub-openwire = { path = "protocols/openwire" }
 pub-amqp = { path = "protocols/amqp" }
 pub-ramqp = { path = "protocols/ramqp" }
 pub-nats = { path = "protocols/nats" }
+pub-kafka = { path = "protocols/kafka" }
 pub-format-json = { path = "formats/json" }
 pub-format-xml = { path = "formats/xml" }
 anyhow = "1"

@@ -20,6 +20,7 @@
 - [ActiveMQ OpenWire](protocols/openwire.md)
 - [AMQP 1.0](protocols/amqp.md)
   - [Azure Service Bus](protocols/servicebus.md)
+- [Apache Kafka](protocols/kafka.md)
 - [MQTT](protocols/mqtt.md)
 - [NATS](protocols/nats.md)
 - [RabbitMQ AMQP 0-9-1](protocols/ramqp.md)

@@ -60,6 +60,8 @@ pub enum Field {
     DeliveryDelay,
     GroupId,
     GroupSeq,
+    /// Kafka's record key.
+    Key,
     ContentType,
     Redelivered,
     DeliveryCount,
@@ -213,6 +215,14 @@ pub const FIELDS: &[FieldInfo] = &[
         K::Int,
         true,
         "sequence within the group",
+    ),
+    fi(
+        Field::Key,
+        "key",
+        &[],
+        K::Text,
+        true,
+        "record key (Kafka): messages with the same key stay in order on one partition",
     ),
     fi(
         Field::ContentType,

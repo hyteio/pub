@@ -25,6 +25,8 @@ fn registry() -> Registry {
     r.register(pub_ramqp::module());
     #[cfg(feature = "nats")]
     r.register(pub_nats::module());
+    #[cfg(feature = "kafka")]
+    r.register(pub_kafka::module());
     #[cfg(feature = "json")]
     r.register_format(pub_format_json::format());
     #[cfg(feature = "xml")]

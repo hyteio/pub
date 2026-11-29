@@ -526,6 +526,7 @@ dependencies = [
  "pub-core",
  "pub-format-json",
  "pub-format-xml",
+ "pub-kafka",
  "pub-mqtt",
  "pub-nats",
  "pub-openwire",
@@ -569,6 +570,18 @@ dependencies = [
  "base64",
  "pub-core",
  "quick-xml",
+]
+
+[[package]]
+name = "pub-kafka"
+version = "1.0.4"
+dependencies = [
+ "anyhow",
+ "base64",
+ "miniz_oxide",
+ "pub-core",
+ "pub-kafka",
+ "ring",
 ]
 
 [[package]]

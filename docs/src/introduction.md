@@ -17,6 +17,7 @@ pub send mqtt://broker/sensors/kitchen -d 21.5 -H 'unit: C' -O retain=true
 |---|---|---|
 | [ActiveMQ OpenWire](protocols/openwire.md) v12 | `amq://`, `amqs://` | ActiveMQ 6.x and 5.17+ |
 | [AMQP 1.0](protocols/amqp.md) | `amqp://`, `amqps://` | ActiveMQ, RabbitMQ 4, Qpid, [Azure Service Bus](protocols/servicebus.md) |
+| [Apache Kafka](protocols/kafka.md) 4.0+ (send) | `kafka://`, `kafkas://`, `kafka+ssl://` | Apache Kafka, Redpanda, … |
 | [MQTT](protocols/mqtt.md) 5.0 and 3.1.1 | `mqtt://`, `mqtts://`, `mqtt+ssl://` | ActiveMQ, Mosquitto, EMQX, HiveMQ, … |
 | [NATS](protocols/nats.md) (core) | `nats://`, `natss://`, `nats+tls://` | NATS 2.x |
 | [RabbitMQ AMQP 0-9-1](protocols/ramqp.md) | `ramqp://`, `ramqps://` | RabbitMQ, LavinMQ |

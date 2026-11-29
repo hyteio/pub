@@ -2264,3 +2264,108 @@ fn nats_send_receive() {
     assert_eq!(o.status.code(), Some(67), "{}", stderr(&o));
     assert!(!stderr(&o).contains("wrong@"), "{}", stderr(&o));
 }
+
+/// Kafka end to end: keys from -H and ?record-key=, a replayed JSON message whose group-id becomes the
+/// key, -v showing where each record landed, and what Kafka can't do yet.
+#[test]
+fn kafka_send() {
+    use pub_kafka::mock::{MockCluster, MockConfig};
+    let home = tempfile::tempdir().unwrap();
+    let cluster = MockCluster::start(MockConfig {
+        topics: vec![("orders".into(), 1)],
+        ..Default::default()
+    });
+    let url = cluster.url("/orders");
+
+    let out = run(
+        home.path(),
+        &[
+            "send",
+            &url,
+            "-d",
+            "first",
+            "-H",
+            "key: customer-42",
+            "-P",
+            "region=EU",
+            "-v",
+        ],
+        None,
+    );
+    ok(&out);
+    assert!(
+        stderr(&out).contains("sent to orders partition 0 at offset 0"),
+        "{}",
+        stderr(&out)
+    );
+    ok(&run(
+        home.path(),
+        &[
+            "send",
+            &format!("{url}?record-key=from-url"),
+            "-d",
+            "second",
+        ],
+        None,
+    ));
+    // A captured ActiveMQ message: its group-id becomes the key.
+    let doc = r#"{"pub":1,"fields":{"group-id":"group-7"},"body":{"data":"third"}}"#;
+    ok(&run(
+        home.path(),
+        &["send", &url, "-F", "json", "-f", "-"],
+        Some(doc.as_bytes()),
+    ));
+    // Metadata fields travel as headers; fields that change delivery are refused (strict mode).
+    let doc = r#"{"pub":1,"fields":{"correlation-id":"c-1","type":"order"},"body":{"data":"x"}}"#;
+    ok(&run(
+        home.path(),
+        &["send", &url, "-F", "json", "-f", "-"],
+        Some(doc.as_bytes()),
+    ));
+    let last = cluster.records("orders", 0).pop().unwrap();
+    assert!(
+        last.headers
+            .contains(&("correlation-id".into(), Some(b"c-1".to_vec())))
+    );
+    assert!(
+        last.headers
+            .contains(&("type".into(), Some(b"order".to_vec())))
+    );
+    let doc = r#"{"pub":1,"fields":{"priority":"9"},"body":{"data":"x"}}"#;
+    let o = run(
+        home.path(),
+        &["send", &url, "-F", "json", "-f", "-"],
+        Some(doc.as_bytes()),
+    );
+    assert!(
+        !o.status.success() && stderr(&o).contains("priority"),
+        "{}",
+        stderr(&o)
+    );
+
+    let keys: Vec<Option<String>> = cluster
+        .records("orders", 0)
+        .into_iter()
+        .take(3)
+        .map(|r| r.key.map(|k| String::from_utf8(k).unwrap()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            Some("customer-42".to_string()),
+            Some("from-url".to_string()),
+            Some("group-7".to_string())
+        ]
+    );
+
+    let o = run(home.path(), &["recv", &url], None);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let o = run(
+        home.path(),
+        &["send", &cluster.url("/missing"), "-d", "x"],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    let info = ok(&run(home.path(), &["ping", &cluster.url("")], None));
+    assert!(info.contains("mock-cluster"), "{info}");
+}

@@ -4,7 +4,8 @@
 # Starts ActiveMQ and Artemis (OpenWire plain / TLS / mutual TLS, STOMP,
 # STOMP over TLS, MQTT, AMQP 1.0, ActiveMQ's AMQP over TLS), RabbitMQ 4 (AMQP
 # 1.0), Mosquitto (MQTT plain / TLS / password) and NATS (plain, TLS after the
-# greeting, TLS first; password, NKEY and token logins), compiles
+# greeting, TLS first; password, NKEY and token logins), Kafka (plain, TLS, SASL
+# PLAIN and SCRAM) and Redpanda, compiles
 # the Java interop helpers against ActiveMQ's own client jars, then runs the
 # ignored tests in cli/tests/brokers.rs against them. Everything is torn down
 # afterwards.
@@ -24,6 +25,7 @@
 #
 # Images: ACTIVEMQ_IMAGE (apache/activemq:6.3.2), ARTEMIS_IMAGE
 # (apache/activemq-artemis:latest), MOSQUITTO_IMAGE (eclipse-mosquitto:2), NATS_IMAGE (nats:2),
+# KAFKA_IMAGE (apache/kafka:4.4.0), REDPANDA_IMAGE (redpandadata/redpanda:v26.3.1),
 # RABBITMQ_IMAGE (rabbitmq:4-management), AZURE_SERVICEBUS_IMAGE
 # (mcr.microsoft.com/azure-messaging/servicebus-emulator:latest), AZURE_MSSQL_IMAGE
 # (mcr.microsoft.com/mssql/server:2022-latest).
@@ -36,6 +38,8 @@ activemq_image="${ACTIVEMQ_IMAGE:-apache/activemq:6.3.2}"
 artemis_image="${ARTEMIS_IMAGE:-apache/activemq-artemis:latest}"
 mosquitto_image="${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}"
 nats_image="${NATS_IMAGE:-nats:2}"
+kafka_image="${KAFKA_IMAGE:-apache/kafka:4.4.0}"
+redpanda_image="${REDPANDA_IMAGE:-redpandadata/redpanda:v26.3.1}"
 rabbitmq_image="${RABBITMQ_IMAGE:-rabbitmq:4-management}"
 servicebus_image="${AZURE_SERVICEBUS_IMAGE:-mcr.microsoft.com/azure-messaging/servicebus-emulator:latest}"
 mssql_image="${AZURE_MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}"
@@ -50,9 +54,11 @@ MOSQUITTO_PORT=${MOSQUITTO_PORT:-61883} MOSQUITTO_TLS_PORT=${MOSQUITTO_TLS_PORT:
 MOSQUITTO_AUTH_PORT=${MOSQUITTO_AUTH_PORT:-61885}
 ACTIVEMQ_AMQP_PORT=${ACTIVEMQ_AMQP_PORT:-61772} ACTIVEMQ_AMQPS_PORT=${ACTIVEMQ_AMQPS_PORT:-61771}
 ARTEMIS_AMQP_PORT=${ARTEMIS_AMQP_PORT:-61773} RABBITMQ_AMQP_PORT=${RABBITMQ_AMQP_PORT:-61774}
+KAFKA_PORT=${KAFKA_PORT:-61892} KAFKA_TLS_PORT=${KAFKA_TLS_PORT:-61893} KAFKA_SASL_PORT=${KAFKA_SASL_PORT:-61894}
+REDPANDA_PORT=${REDPANDA_PORT:-61895}
 NATS_PORT=${NATS_PORT:-61822} NATS_TLS_PORT=${NATS_TLS_PORT:-61823} NATS_TLSFIRST_PORT=${NATS_TLSFIRST_PORT:-61824}
 AZURE_SERVICEBUS_PORT=${AZURE_SERVICEBUS_PORT:-61775} AZURE_SERVICEBUS_HTTP_PORT=${AZURE_SERVICEBUS_HTTP_PORT:-61776}
-containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-servicebus pub-it-sb-sql"
+containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-kafka pub-it-redpanda pub-it-servicebus pub-it-sb-sql"
 
 for tool in docker java javac keytool openssl curl; do
   command -v "$tool" >/dev/null || { echo "interop: $tool is required" >&2; exit 1; }
@@ -200,6 +206,40 @@ cat > "$work/nats/tlsfirst.conf" <<CONF
 port: 4222
 tls { cert_file: "/conf/server.pem", key_file: "/conf/server.key", handshake_first: true }
 CONF
+# Kafka (KRaft, one node): plain, TLS and SASL listeners for pub, advertised on the host's ports,
+# and an internal one the container's own admin tools use.
+mkdir -p "$work/kafka"
+cp "$certs/server.p12" "$work/kafka/"
+cat > "$work/kafka/server.properties" <<CONF
+process.roles=broker,controller
+node.id=1
+controller.quorum.voters=1@localhost:9095
+listeners=PLAINTEXT://:9092,SSL://:9093,SASL_PLAINTEXT://:9094,CONTROLLER://:9095,INTERNAL://:9096
+advertised.listeners=PLAINTEXT://localhost:$KAFKA_PORT,SSL://localhost:$KAFKA_TLS_PORT,SASL_PLAINTEXT://localhost:$KAFKA_SASL_PORT,INTERNAL://localhost:9096
+listener.security.protocol.map=PLAINTEXT:PLAINTEXT,SSL:SSL,SASL_PLAINTEXT:SASL_PLAINTEXT,CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+controller.listener.names=CONTROLLER
+inter.broker.listener.name=INTERNAL
+log.dirs=/tmp/kraft-logs
+num.partitions=3
+auto.create.topics.enable=false
+offsets.topic.replication.factor=1
+transaction.state.log.replication.factor=1
+transaction.state.log.min.isr=1
+ssl.keystore.type=PKCS12
+ssl.keystore.location=/mnt/shared/config/server.p12
+ssl.keystore.password=$pw
+ssl.key.password=$pw
+sasl.enabled.mechanisms=PLAIN,SCRAM-SHA-256,SCRAM-SHA-512
+listener.name.sasl_plaintext.plain.sasl.jaas.config=org.apache.kafka.common.security.plain.PlainLoginModule required user_app="s3cret";
+listener.name.sasl_plaintext.scram-sha-256.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+listener.name.sasl_plaintext.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+CONF
+docker run -d --name pub-it-kafka -p $KAFKA_PORT:9092 -p $KAFKA_TLS_PORT:9093 -p $KAFKA_SASL_PORT:9094 \
+  -v "$work/kafka:/mnt/shared/config" "$kafka_image" >/dev/null
+docker run -d --name pub-it-redpanda -p $REDPANDA_PORT:19092 "$redpanda_image" redpanda start \
+  --mode dev-container --smp 1 --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
+  --advertise-kafka-addr internal://localhost:9092,external://localhost:$REDPANDA_PORT >/dev/null
+
 for n in plain:$NATS_PORT tls:$NATS_TLS_PORT tlsfirst:$NATS_TLSFIRST_PORT; do
   conf=${n%%:*} port=${n##*:}
   name=pub-it-nats; [ "$conf" = plain ] || name=pub-it-nats-$conf
@@ -230,6 +270,16 @@ wait_for pub-it-artemis "AMQ221007"
 wait_for pub-it-mosquitto "mosquitto version .* running"
 wait_for pub-it-rabbitmq "Server startup complete"
 for c in pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst; do wait_for $c "Server is ready"; done
+wait_for pub-it-kafka "Kafka Server started"
+# SCRAM credentials live in the cluster: one command per mechanism.
+for m in SCRAM-SHA-256 SCRAM-SHA-512; do
+  docker exec pub-it-kafka /opt/kafka/bin/kafka-configs.sh --bootstrap-server localhost:9096 \
+    --alter --add-config "$m=[password=s3cret]" --entity-type users --entity-name app >/dev/null
+done
+for _ in $(seq 1 60); do
+  docker exec pub-it-redpanda rpk cluster health 2>/dev/null | grep -q "Healthy:.*true" && break
+  sleep 1
+done
 if [ -n "${AZURE_SERVICEBUS:-}" ]; then
   echo "interop: waiting for the Service Bus emulator"
   for _ in $(seq 1 200); do
@@ -275,6 +325,12 @@ export PUB_IT_NATS="nats://localhost:$NATS_PORT"
 export PUB_IT_NATS_TLS="natss://localhost:$NATS_TLS_PORT"
 export PUB_IT_NATS_TLSFIRST="nats+tls://localhost:$NATS_TLSFIRST_PORT"
 export PUB_IT_NATS_NKEY="$nats_nkey"
+export PUB_IT_KAFKA="kafka://localhost:$KAFKA_PORT"
+export PUB_IT_KAFKA_TLS="kafkas://localhost:$KAFKA_TLS_PORT"
+export PUB_IT_KAFKA_SASL="kafka://app:s3cret@localhost:$KAFKA_SASL_PORT"
+export PUB_IT_REDPANDA="kafka://localhost:$REDPANDA_PORT"
+# Topics are created (pub doesn't) and read back through these containers' own tools.
+export PUB_IT_KAFKA_CONTAINER=pub-it-kafka PUB_IT_REDPANDA_CONTAINER=pub-it-redpanda
 export PUB_IT_CA="$certs/ca.pem" PUB_IT_CLIENT_CERT="$certs/client.pem" PUB_IT_CLIENT_KEY="$certs/client.key"
 export PUB_IT_JAVA_CP="$work/lib/*:$work/lib/optional/*:$work/classes"
 

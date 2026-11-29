@@ -2599,3 +2599,259 @@ fn nats_server_list() {
         stderr(&o)
     );
 }
+
+// ---- Kafka
+
+fn docker(args: &[&str]) -> String {
+    let o = Command::new("docker").args(args).output().unwrap();
+    assert!(o.status.success(), "docker {args:?}: {}", stderr(&o));
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+/// Create a topic on the interop Kafka broker (pub doesn't create topics).
+fn kafka_topic(name: &str, partitions: u32) {
+    docker(&[
+        "exec",
+        &env("PUB_IT_KAFKA_CONTAINER"),
+        "/opt/kafka/bin/kafka-topics.sh",
+        "--bootstrap-server",
+        "localhost:9096",
+        "--create",
+        "--topic",
+        name,
+        "--partitions",
+        &partitions.to_string(),
+    ]);
+}
+
+/// Every record of a topic as Kafka's Java console consumer sees it:
+/// `Partition:N<TAB>headers<TAB>key<TAB>value` lines.
+fn kafka_consume(topic: &str) -> Vec<String> {
+    let out = docker(&[
+        "exec",
+        &env("PUB_IT_KAFKA_CONTAINER"),
+        "/opt/kafka/bin/kafka-console-consumer.sh",
+        "--bootstrap-server",
+        "localhost:9096",
+        "--topic",
+        topic,
+        "--from-beginning",
+        "--timeout-ms",
+        "6000",
+        "--formatter-property",
+        "print.key=true",
+        "--formatter-property",
+        "print.headers=true",
+        "--formatter-property",
+        "print.partition=true",
+    ]);
+    out.lines().map(str::to_string).collect()
+}
+
+/// Sends over plain TCP, TLS and every SASL mechanism, read back by Kafka's Java consumer.
+#[test]
+#[ignore]
+fn kafka_send() {
+    let topic = unique("kafka").replace('.', "-");
+    kafka_topic(&topic, 3);
+    let ca = env("PUB_IT_CA");
+    let plain = format!("{}/{topic}", env("PUB_IT_KAFKA"));
+    ok(&[
+        "send",
+        &plain,
+        "-d",
+        "hello",
+        "-t",
+        "text/plain",
+        "-H",
+        "key: customer-42",
+        "-H",
+        "correlation-id: c-1",
+        "-P",
+        "region=EU",
+    ]);
+    ok(&[
+        "send",
+        &format!(
+            "{}/{topic}?ca-file={ca}&compression=gzip",
+            env("PUB_IT_KAFKA_TLS")
+        ),
+        "-d",
+        "over tls",
+        "-H",
+        "group-id: group-7",
+    ]);
+    let sasl = format!("{}/{topic}", env("PUB_IT_KAFKA_SASL"));
+    for m in ["auto", "SCRAM-SHA-256", "PLAIN"] {
+        let o = pub_cmd(
+            &[
+                "send",
+                &format!("{sasl}?sasl-mechanism={m}"),
+                "-d",
+                &format!("sasl {m}"),
+                "-v",
+            ],
+            None,
+        );
+        assert!(o.status.success(), "{m}: {}", stderr(&o));
+        let expect = if m == "auto" { "SCRAM-SHA-512" } else { m };
+        assert!(
+            stderr(&o).contains(&format!("SASL {expect}")),
+            "{}",
+            stderr(&o)
+        );
+        assert!(!stderr(&o).contains("s3cret"), "{}", stderr(&o));
+    }
+
+    let records = kafka_consume(&topic);
+    assert_eq!(records.len(), 5, "{records:#?}");
+    let find = |value: &str| {
+        records
+            .iter()
+            .find(|r| r.ends_with(&format!("\t{value}")))
+            .unwrap_or_else(|| panic!("{value} not in {records:#?}"))
+    };
+    let first = find("hello");
+    assert!(first.contains("\tcustomer-42\t"), "{first}");
+    for h in ["content-type:text/plain", "correlation-id:c-1", "region:EU"] {
+        assert!(first.contains(h), "{first}");
+    }
+    assert!(
+        find("over tls").contains("\tgroup-7\t"),
+        "the group-id became the key"
+    );
+
+    let wrong = env("PUB_IT_KAFKA_SASL").replacen("s3cret", "wrong", 1);
+    assert_eq!(code(&["ping", &wrong]), Some(67));
+    assert_eq!(
+        code(&[
+            "send",
+            &format!("{}/no-such-topic", env("PUB_IT_KAFKA")),
+            "-d",
+            "x"
+        ]),
+        Some(2)
+    );
+}
+
+/// pub picks the partition Java's producer picks for each key.
+#[test]
+#[ignore]
+fn kafka_partitions_match_java() {
+    let topic = unique("kafkakeys").replace('.', "-");
+    kafka_topic(&topic, 5);
+    let keys = [
+        "customer-42",
+        "order-7",
+        "abc",
+        "21",
+        "a-little-bit-longer-string",
+    ];
+    for k in keys {
+        let mut child = Command::new("docker")
+            .args([
+                "exec",
+                "-i",
+                &env("PUB_IT_KAFKA_CONTAINER"),
+                "/opt/kafka/bin/kafka-console-producer.sh",
+                "--bootstrap-server",
+                "localhost:9096",
+                "--topic",
+                &topic,
+                "--reader-property",
+                "parse.key=true",
+                "--reader-property",
+                "key.separator=|",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(format!("{k}|java\n").as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        ok(&[
+            "send",
+            &format!("{}/{topic}", env("PUB_IT_KAFKA")),
+            "-d",
+            "pub",
+            "-H",
+            &format!("key: {k}"),
+        ]);
+    }
+    let records = kafka_consume(&topic);
+    for k in keys {
+        let partition = |who: &str| {
+            records
+                .iter()
+                .find(|r| r.contains(&format!("\t{k}\t")) && r.ends_with(&format!("\t{who}")))
+                .map(|r| r.split('\t').next().unwrap().to_string())
+                .unwrap_or_else(|| panic!("{k}/{who} not in {records:#?}"))
+        };
+        assert_eq!(partition("pub"), partition("java"), "key {k}");
+    }
+}
+
+/// A bootstrap list where the first server is down.
+#[test]
+#[ignore]
+fn kafka_bootstrap_list() {
+    let down = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let up = env("PUB_IT_KAFKA").replacen("kafka://", "", 1);
+    let o = pub_cmd(
+        &[
+            "ping",
+            &format!("kafka://{down},{up}?randomize=false&connect-timeout=2s"),
+        ],
+        None,
+    );
+    assert!(o.status.success(), "{}", stderr(&o));
+}
+
+/// Redpanda, a second implementation of the Kafka protocol.
+#[test]
+#[ignore]
+fn redpanda_send() {
+    let topic = unique("redpanda").replace('.', "-");
+    docker(&[
+        "exec",
+        &env("PUB_IT_REDPANDA_CONTAINER"),
+        "rpk",
+        "topic",
+        "create",
+        &topic,
+        "-p",
+        "3",
+    ]);
+    let info = ok(&["ping", &env("PUB_IT_REDPANDA")]);
+    assert!(info.contains("redpanda"), "{info}");
+    ok(&[
+        "send",
+        &format!("{}/{topic}", env("PUB_IT_REDPANDA")),
+        "-d",
+        "hello",
+        "-H",
+        "key: customer-42",
+    ]);
+    let out = docker(&[
+        "exec",
+        &env("PUB_IT_REDPANDA_CONTAINER"),
+        "rpk",
+        "topic",
+        "consume",
+        &topic,
+        "-n",
+        "1",
+        "-f",
+        "%k %v\n",
+    ]);
+    assert_eq!(out.trim(), "customer-42 hello");
+}
