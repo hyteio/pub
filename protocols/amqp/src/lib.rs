@@ -27,16 +27,41 @@ pub use session::AmqpSession;
 
 pub struct AmqpModule;
 
+/// AMQP 1.0 over WebSockets: subprotocol `amqp`; Service Bus listens at
+/// `/$servicebus/websocket` (see `prepare_endpoint`).
+const WEBSOCKET: pub_core::ws::WsInfo = pub_core::ws::WsInfo {
+    subprotocols: &["amqp"],
+    default_path: "/",
+    text: false,
+};
+
+/// Where Azure Service Bus (and Event Hubs) take AMQP over WebSockets.
+pub const SERVICEBUS_WS_PATH: &str = "/$servicebus/websocket";
+
 const SCHEMES: &[SchemeInfo] = &[
     SchemeInfo {
         scheme: "amqp",
         default_port: 5672,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "amqps",
         default_port: 5671,
         tls: true,
+        websocket: None,
+    },
+    SchemeInfo {
+        scheme: "amqp+ws",
+        default_port: 80,
+        tls: false,
+        websocket: Some(WEBSOCKET),
+    },
+    SchemeInfo {
+        scheme: "amqp+wss",
+        default_port: 443,
+        tls: true,
+        websocket: Some(WEBSOCKET),
     },
 ];
 
@@ -130,6 +155,17 @@ impl Module for AmqpModule {
 
     fn schemes(&self) -> &'static [SchemeInfo] {
         SCHEMES
+    }
+
+    /// Service Bus over WebSockets: its path, unless `ws-path` is set.
+    fn prepare_endpoint(&self, ep: &mut Endpoint) -> Result<()> {
+        let websocket = ep.scheme.ends_with("+ws") || ep.scheme.ends_with("+wss");
+        let servicebus = ep.host.to_ascii_lowercase().contains(".servicebus.")
+            || ep.prop("broker-type") == Some("servicebus");
+        if websocket && servicebus && ep.prop("ws-path").is_none() {
+            ep.set_prop("ws-path", SERVICEBUS_WS_PATH);
+        }
+        Ok(())
     }
 
     fn verbs(&self) -> &'static [Verb] {

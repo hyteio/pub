@@ -1,6 +1,7 @@
 # NATS
 
-`nats://host[:4222]/subject`, and `natss://` or `nats+tls://` to require TLS (also port 4222).
+`nats://host[:4222]/subject`, and `natss://` or `nats+tls://` to require TLS (also port 4222);
+`nats+ws://` / `nats+wss://` over [WebSockets](../websockets.md).
 Core NATS: publishing and subscribing. JetStream (streams, durable consumers, acknowledgements)
 isn't supported yet.
 

@@ -1,6 +1,7 @@
 # AMQP 1.0
 
-`amqp://host[:5672]/address`, `amqps://host[:5671]`. Written from the OASIS AMQP 1.0
+`amqp://host[:5672]/address`, `amqps://host[:5671]`, and `amqp+ws://` / `amqp+wss://` over
+[WebSockets](../websockets.md). Written from the OASIS AMQP 1.0
 specification, and tested against ActiveMQ, RabbitMQ 4 and the Azure Service Bus emulator.
 
 Commands: `send`, `recv`, `browse`, `unsub`, `move`, `ping`.

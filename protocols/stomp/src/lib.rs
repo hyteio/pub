@@ -14,21 +14,44 @@ pub use session::StompSession;
 
 pub struct StompModule;
 
+/// STOMP over WebSockets: the versioned subprotocols, at `/ws` (RabbitMQ Web STOMP; ActiveMQ and
+/// Artemis take any path), in text frames when the frame is UTF-8 (what Web STOMP servers expect).
+const WEBSOCKET: pub_core::ws::WsInfo = pub_core::ws::WsInfo {
+    subprotocols: &["v12.stomp", "v11.stomp", "v10.stomp"],
+    default_path: "/ws",
+    text: true,
+};
+
 const SCHEMES: &[SchemeInfo] = &[
     SchemeInfo {
         scheme: "stomp",
         default_port: 61613,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "stomp+ssl",
         default_port: 61612,
         tls: true,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "stomps",
         default_port: 61612,
         tls: true,
+        websocket: None,
+    },
+    SchemeInfo {
+        scheme: "stomp+ws",
+        default_port: 80,
+        tls: false,
+        websocket: Some(WEBSOCKET),
+    },
+    SchemeInfo {
+        scheme: "stomp+wss",
+        default_port: 443,
+        tls: true,
+        websocket: Some(WEBSOCKET),
     },
 ];
 

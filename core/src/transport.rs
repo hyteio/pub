@@ -12,11 +12,14 @@ use crate::limits::MAX_DNS_ADDRESSES;
 use crate::module::SchemeInfo;
 use crate::tls::{self, TlsOptions, TlsStream};
 use crate::trace::Trace;
+use crate::ws::{self, WsStream};
 use crate::{bail_kind, err};
 
 pub enum Stream {
     Plain(TcpStream),
     Tls(Box<TlsStream>),
+    /// WebSocket messages over a plain or TLS stream.
+    Ws(Box<WsStream>),
 }
 
 impl Stream {
@@ -24,11 +27,20 @@ impl Stream {
         match self {
             Stream::Plain(s) => s,
             Stream::Tls(s) => &s.sock,
+            Stream::Ws(s) => s.inner().tcp(),
         }
     }
 
     pub fn is_tls(&self) -> bool {
-        matches!(self, Stream::Tls(_))
+        match self {
+            Stream::Tls(_) => true,
+            Stream::Ws(s) => s.inner().is_tls(),
+            Stream::Plain(_) => false,
+        }
+    }
+
+    pub fn is_websocket(&self) -> bool {
+        matches!(self, Stream::Ws(_))
     }
 
     pub fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> {
@@ -37,6 +49,10 @@ impl Stream {
 
     /// Best-effort close: TLS close_notify, then shut the socket down.
     pub fn shutdown(&mut self) {
+        if let Stream::Ws(s) = self {
+            s.shutdown();
+            return;
+        }
         if let Stream::Tls(s) = self {
             s.conn.send_close_notify();
             let _ = s.conn.complete_io(&mut s.sock);
@@ -50,6 +66,7 @@ impl Read for Stream {
         match self {
             Stream::Plain(s) => s.read(buf),
             Stream::Tls(s) => s.read(buf),
+            Stream::Ws(s) => s.read(buf),
         }
     }
 }
@@ -59,6 +76,7 @@ impl Write for Stream {
         match self {
             Stream::Plain(s) => s.write(buf),
             Stream::Tls(s) => s.write(buf),
+            Stream::Ws(s) => s.write(buf),
         }
     }
 
@@ -66,6 +84,7 @@ impl Write for Stream {
         match self {
             Stream::Plain(s) => s.flush(),
             Stream::Tls(s) => s.flush(),
+            Stream::Ws(s) => s.flush(),
         }
     }
 }
@@ -291,7 +310,7 @@ fn describe_buffers(tcp: &TcpStream, opts: &SocketOptions) -> String {
 }
 
 /// Open a stream to the endpoint. TLS is used when the scheme demands it or the
-/// endpoint sets `tls = true`.
+/// endpoint sets `tls = true`; then, for a WebSocket scheme, the upgrade.
 ///
 /// Name resolution uses the system resolver, which has its own timeouts;
 /// `connect-timeout` starts once addresses are known.
@@ -303,14 +322,26 @@ pub fn connect(
 ) -> Result<Stream> {
     let use_tls = scheme.tls || ep.prop_bool("tls", false)?;
     let stream = Stream::Plain(connect_tcp(ep, scheme, opts, trace)?);
-    if use_tls {
-        start_tls(stream, ep, opts, trace)
+    let stream = if use_tls {
+        start_tls(stream, ep, opts, trace)?
     } else {
         stream
             .tcp()
             .set_write_timeout(opts.send_timeout)
             .map_err(|e| err!(Io, "{e}"))?;
-        Ok(stream)
+        stream
+    };
+    match &scheme.websocket {
+        None => Ok(stream),
+        Some(info) => ws::upgrade(
+            stream,
+            ep,
+            ep.port.unwrap_or(scheme.default_port),
+            scheme.default_port,
+            info,
+            opts,
+            trace,
+        ),
     }
 }
 
@@ -337,8 +368,10 @@ pub fn start_tls(
     opts: &SocketOptions,
     trace: &Trace,
 ) -> Result<Stream> {
-    let Stream::Plain(tcp) = stream else {
-        bail_kind!(Tls, "TLS is already active on this connection");
+    let tcp = match stream {
+        Stream::Plain(tcp) => tcp,
+        Stream::Tls(_) => bail_kind!(Tls, "TLS is already active on this connection"),
+        Stream::Ws(_) => bail_kind!(Tls, "TLS can't start inside a WebSocket; use a +wss scheme"),
     };
     let tls_opts = TlsOptions::from_endpoint(ep)?;
     let stream = Stream::Tls(Box::new(tls::handshake(

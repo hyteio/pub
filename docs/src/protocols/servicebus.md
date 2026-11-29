@@ -1,7 +1,10 @@
 # Azure Service Bus
 
 Azure Service Bus speaks AMQP 1.0, so pub reaches it through the [AMQP 1.0](amqp.md) module:
-`amqps://NAMESPACE.servicebus.windows.net`, or Microsoft's emulator on `amqp://localhost`.
+`amqps://NAMESPACE.servicebus.windows.net`, or Microsoft's emulator on `amqp://localhost`. Where
+port 5671 is blocked, `amqp+wss://NAMESPACE.servicebus.windows.net` goes over
+[WebSockets](../websockets.md) on port 443, at Service Bus's `/$servicebus/websocket` path, which pub
+sets for you.
 
 Log in with a shared access key as user and password, ideally from a password file:
 

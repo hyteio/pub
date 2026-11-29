@@ -541,10 +541,12 @@ name = "pub-core"
 version = "1.0.4"
 dependencies = [
  "anyhow",
+ "base64",
  "idna_adapter",
  "libc",
  "percent-encoding",
  "rcgen",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "socket2",

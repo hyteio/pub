@@ -5,7 +5,8 @@
 # STOMP over TLS, MQTT, AMQP 1.0, ActiveMQ's AMQP over TLS), RabbitMQ 4 (AMQP
 # 1.0), Mosquitto (MQTT plain / TLS / password) and NATS (plain, TLS after the
 # greeting, TLS first; password, NKEY and token logins), Kafka (plain, TLS, SASL
-# PLAIN and SCRAM) and Redpanda, compiles
+# PLAIN and SCRAM) and Redpanda, plus WebSocket listeners (ActiveMQ, Artemis, Mosquitto, NATS,
+# RabbitMQ Web STOMP and Web MQTT), compiles
 # the Java interop helpers against ActiveMQ's own client jars, then runs the
 # ignored tests in cli/tests/brokers.rs against them. Everything is torn down
 # afterwards.
@@ -57,6 +58,12 @@ ARTEMIS_AMQP_PORT=${ARTEMIS_AMQP_PORT:-61773} RABBITMQ_AMQP_PORT=${RABBITMQ_AMQP
 KAFKA_PORT=${KAFKA_PORT:-61892} KAFKA_TLS_PORT=${KAFKA_TLS_PORT:-61893} KAFKA_SASL_PORT=${KAFKA_SASL_PORT:-61894}
 REDPANDA_PORT=${REDPANDA_PORT:-61895}
 NATS_PORT=${NATS_PORT:-61822} NATS_TLS_PORT=${NATS_TLS_PORT:-61823} NATS_TLSFIRST_PORT=${NATS_TLSFIRST_PORT:-61824}
+# WebSockets: ActiveMQ ws/wss (STOMP and MQTT), Mosquitto ws/wss, NATS ws/wss, RabbitMQ Web STOMP
+# and Web MQTT. Artemis takes WebSockets on its main port.
+ACTIVEMQ_WS_PORT=${ACTIVEMQ_WS_PORT:-61714} ACTIVEMQ_WSS_PORT=${ACTIVEMQ_WSS_PORT:-61719}
+MOSQUITTO_WS_PORT=${MOSQUITTO_WS_PORT:-61886} MOSQUITTO_WSS_PORT=${MOSQUITTO_WSS_PORT:-61887}
+NATS_WS_PORT=${NATS_WS_PORT:-61825} NATS_WSS_PORT=${NATS_WSS_PORT:-61826}
+RABBITMQ_WEB_STOMP_PORT=${RABBITMQ_WEB_STOMP_PORT:-61674} RABBITMQ_WEB_MQTT_PORT=${RABBITMQ_WEB_MQTT_PORT:-61675}
 AZURE_SERVICEBUS_PORT=${AZURE_SERVICEBUS_PORT:-61775} AZURE_SERVICEBUS_HTTP_PORT=${AZURE_SERVICEBUS_HTTP_PORT:-61776}
 containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-kafka pub-it-redpanda pub-it-servicebus pub-it-sb-sql"
 
@@ -116,7 +123,9 @@ s = s.replace('<transportConnectors>', '''<sslContext>
             <transportConnector name="pub-tls" uri="ssl://0.0.0.0:61617"/>
             <transportConnector name="pub-mtls" uri="ssl://0.0.0.0:61618?needClientAuth=true"/>
             <transportConnector name="pub-stomp-tls" uri="stomp+ssl://0.0.0.0:61612"/>
-            <transportConnector name="pub-amqp-tls" uri="amqp+ssl://0.0.0.0:5671?transport.transformer=jms"/>''', 1)
+            <transportConnector name="pub-amqp-tls" uri="amqp+ssl://0.0.0.0:5671?transport.transformer=jms"/>
+            <transportConnector name="pub-ws" uri="ws://0.0.0.0:61614"/>
+            <transportConnector name="pub-wss" uri="wss://0.0.0.0:61619"/>''', 1)
 # ActiveMQ 6.3+ ships with only OpenWire enabled: turn the AMQP, STOMP and MQTT
 # connectors back on (a no-op where they already are).
 s = re.sub(r'<!--\s*(<transportConnector name="(?:amqp|stomp|mqtt)"[^>]*/>)\s*-->', r'\1', s)
@@ -138,6 +147,9 @@ s = s.replace('<acceptors>', '''<acceptors>
 import re
 s, n = re.subn(r'(<acceptor name="stomp">[^<]*)(</acceptor>)', r'\1;anycastPrefix=/queue/;multicastPrefix=/topic/\2', s)
 assert n == 1, "no stomp acceptor in broker.xml"
+# The same on the main acceptor, which also takes STOMP over WebSockets.
+s, n = re.subn(r'(<acceptor name="artemis">[^<]*)(</acceptor>)', r'\1;anycastPrefix=/queue/;multicastPrefix=/topic/\2', s)
+assert n == 1, "no artemis acceptor in broker.xml"
 open(p, "w").write(s)
 PY
 
@@ -157,6 +169,15 @@ keyfile /mosquitto/config/server.key
 listener 1884
 allow_anonymous false
 password_file /mosquitto/data/passwd
+listener 8080
+protocol websockets
+allow_anonymous true
+listener 8443
+protocol websockets
+allow_anonymous true
+cafile /mosquitto/config/ca.pem
+certfile /mosquitto/config/server.pem
+keyfile /mosquitto/config/server.key
 CONF
 
 echo "interop: starting brokers"
@@ -165,6 +186,7 @@ docker run -d --name pub-it-activemq \
   -p $ACTIVEMQ_PORT:61616 -p $ACTIVEMQ_TLS_PORT:61617 -p $ACTIVEMQ_MTLS_PORT:61618 -p $ACTIVEMQ_STOMP_PORT:61613 \
   -p $ACTIVEMQ_STOMP_TLS_PORT:61612 -p $ACTIVEMQ_MQTT_PORT:1883 \
   -p $ACTIVEMQ_AMQP_PORT:5672 -p $ACTIVEMQ_AMQPS_PORT:5671 \
+  -p $ACTIVEMQ_WS_PORT:61614 -p $ACTIVEMQ_WSS_PORT:61619 \
   -v "$certs:/certs:ro" -v "$work/activemq/activemq.xml:/opt/apache-activemq/conf/activemq.xml:ro" \
   "$activemq_image" >/dev/null
 docker run -d --name pub-it-artemis -p $ARTEMIS_PORT:61616 -p $ARTEMIS_TLS_PORT:61617 \
@@ -177,7 +199,7 @@ docker run -d --name pub-it-artemis -p $ARTEMIS_PORT:61616 -p $ARTEMIS_TLS_PORT:
 # that it will refuse one others can read. Made on the host, Linux leaves it
 # root's and unreadable.
 docker run -d --name pub-it-mosquitto -p $MOSQUITTO_PORT:1883 -p $MOSQUITTO_TLS_PORT:8883 \
-  -p $MOSQUITTO_AUTH_PORT:1884 -v "$work/mosquitto:/mosquitto/config" "$mosquitto_image" \
+  -p $MOSQUITTO_AUTH_PORT:1884 -p $MOSQUITTO_WS_PORT:8080 -p $MOSQUITTO_WSS_PORT:8443 -v "$work/mosquitto:/mosquitto/config" "$mosquitto_image" \
   sh -c 'mosquitto_passwd -b -c /mosquitto/data/passwd app s3cret &&
          chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd &&
          exec mosquitto -c /mosquitto/config/mosquitto.conf' >/dev/null
@@ -196,11 +218,13 @@ authorization {
     { nkey: $nats_nkey }
   ]
 }
+websocket { port: 8080, no_tls: true }
 CONF
 cat > "$work/nats/tls.conf" <<CONF
 port: 4222
 tls { cert_file: "/conf/server.pem", key_file: "/conf/server.key" }
 authorization { token: "t0ken" }
+websocket { port: 8443, tls { cert_file: "/conf/server.pem", key_file: "/conf/server.key" } }
 CONF
 cat > "$work/nats/tlsfirst.conf" <<CONF
 port: 4222
@@ -240,13 +264,18 @@ docker run -d --name pub-it-redpanda -p $REDPANDA_PORT:19092 "$redpanda_image" r
   --mode dev-container --smp 1 --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
   --advertise-kafka-addr internal://localhost:9092,external://localhost:$REDPANDA_PORT >/dev/null
 
-for n in plain:$NATS_PORT tls:$NATS_TLS_PORT tlsfirst:$NATS_TLSFIRST_PORT; do
-  conf=${n%%:*} port=${n##*:}
+for n in plain:$NATS_PORT:-p:$NATS_WS_PORT:8080 tls:$NATS_TLS_PORT:-p:$NATS_WSS_PORT:8443 tlsfirst:$NATS_TLSFIRST_PORT; do
+  IFS=: read -r conf port wsflag wsport wsinner <<<"$n"
   name=pub-it-nats; [ "$conf" = plain ] || name=pub-it-nats-$conf
-  docker run -d --name "$name" -p "$port:4222" -v "$work/nats:/conf:ro" "$nats_image" \
-    -c "/conf/$conf.conf" >/dev/null
+  docker run -d --name "$name" -p "$port:4222" ${wsflag:+$wsflag "$wsport:$wsinner"} \
+    -v "$work/nats:/conf:ro" "$nats_image" -c "/conf/$conf.conf" >/dev/null
 done
-docker run -d --name pub-it-rabbitmq -p $RABBITMQ_AMQP_PORT:5672 "$rabbitmq_image" >/dev/null
+mkdir -p "$work/rabbitmq"
+echo '[rabbitmq_management,rabbitmq_prometheus,rabbitmq_web_stomp,rabbitmq_web_mqtt].' \
+  > "$work/rabbitmq/enabled_plugins"
+docker run -d --name pub-it-rabbitmq -p $RABBITMQ_AMQP_PORT:5672 \
+  -p $RABBITMQ_WEB_STOMP_PORT:15674 -p $RABBITMQ_WEB_MQTT_PORT:15675 \
+  -v "$work/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro" "$rabbitmq_image" >/dev/null
 if [ -n "${AZURE_SERVICEBUS:-}" ]; then
   # The SA password only lives inside this throwaway network.
   sql_pw="Pub-interop-$RANDOM-x1"
@@ -331,6 +360,14 @@ export PUB_IT_KAFKA_SASL="kafka://app:s3cret@localhost:$KAFKA_SASL_PORT"
 export PUB_IT_REDPANDA="kafka://localhost:$REDPANDA_PORT"
 # Topics are created (pub doesn't) and read back through these containers' own tools.
 export PUB_IT_KAFKA_CONTAINER=pub-it-kafka PUB_IT_REDPANDA_CONTAINER=pub-it-redpanda
+export PUB_IT_ACTIVEMQ_WS="localhost:$ACTIVEMQ_WS_PORT" PUB_IT_ACTIVEMQ_WSS="localhost:$ACTIVEMQ_WSS_PORT"
+export PUB_IT_ARTEMIS_WS="artemis:artemis@localhost:$ARTEMIS_PORT"
+export PUB_IT_MOSQUITTO_WS="mqtt+ws://localhost:$MOSQUITTO_WS_PORT"
+export PUB_IT_MOSQUITTO_WSS="mqtt+wss://localhost:$MOSQUITTO_WSS_PORT"
+export PUB_IT_NATS_WS="nats+ws://app:s3cret@localhost:$NATS_WS_PORT"
+export PUB_IT_NATS_WSS="nats+wss://t0ken@localhost:$NATS_WSS_PORT"
+export PUB_IT_RABBITMQ_WEB_STOMP="stomp+ws://guest:guest@localhost:$RABBITMQ_WEB_STOMP_PORT"
+export PUB_IT_RABBITMQ_WEB_MQTT="mqtt+ws://guest:guest@localhost:$RABBITMQ_WEB_MQTT_PORT"
 export PUB_IT_CA="$certs/ca.pem" PUB_IT_CLIENT_CERT="$certs/client.pem" PUB_IT_CLIENT_KEY="$certs/client.key"
 export PUB_IT_JAVA_CP="$work/lib/*:$work/lib/optional/*:$work/classes"
 

@@ -8,7 +8,11 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+# WebSocket handshake keys.
+base64.workspace = true
 percent-encoding.workspace = true
+# WebSocket: SHA-1 for the handshake, random masks. The same ring that rustls uses.
+ring.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 socket2.workspace = true

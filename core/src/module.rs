@@ -19,6 +19,8 @@ pub struct SchemeInfo {
     pub default_port: u16,
     /// Always wrap the socket in TLS.
     pub tls: bool,
+    /// Carried over WebSockets (`mqtt+ws`, ...): after TCP and TLS, the upgrade.
+    pub websocket: Option<crate::ws::WsInfo>,
 }
 
 /// Messaging sub-commands. The CLI owns argument parsing for each; modules declare
@@ -671,6 +673,7 @@ mod tests {
                 scheme: "dummy",
                 default_port: 1,
                 tls: false,
+                websocket: None,
             }]
         }
         fn verbs(&self) -> &'static [Verb] {
@@ -730,6 +733,7 @@ mod tests {
                 scheme: "x",
                 default_port: 1,
                 tls: false,
+                websocket: None,
             },
         };
         let r = connect_any(&m, &ep, &ctx)

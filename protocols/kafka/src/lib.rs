@@ -22,16 +22,19 @@ const SCHEMES: &[SchemeInfo] = &[
         scheme: "kafka",
         default_port: 9092,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "kafkas",
         default_port: 9093,
         tls: true,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "kafka+ssl",
         default_port: 9093,
         tls: true,
+        websocket: None,
     },
 ];
 

@@ -706,7 +706,11 @@ pub fn is_secret_key(key: &str) -> bool {
     {
         return false;
     }
-    k.contains("password") || k.contains("passcode") || k.contains("secret") || k.ends_with("token")
+    k.contains("password")
+        || k.contains("passcode")
+        || k.contains("secret")
+        || k.ends_with("token")
+        || k.ends_with("authorization")
 }
 
 #[cfg(test)]

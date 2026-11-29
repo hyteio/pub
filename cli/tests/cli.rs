@@ -2389,3 +2389,110 @@ fn kafka_send() {
     let info = ok(&run(home.path(), &["ping", &cluster.url("")], None));
     assert!(info.contains("mock-cluster"), "{info}");
 }
+
+/// Each WebSocket scheme, through a WebSocket front on the protocol's mock broker.
+#[test]
+fn websockets() {
+    use pub_core::ws::{Bridge, BridgeOptions};
+    let home = tempfile::tempdir().unwrap();
+    let front = |addr| Bridge::start(addr, BridgeOptions::default());
+
+    // STOMP: v12.stomp at /ws, text frames.
+    let stomp = MockBroker::start(None);
+    let ws = front(stomp.addr);
+    let url = format!("stomp+ws://127.0.0.1:{}/queue/orders", ws.addr.port());
+    ok(&run(home.path(), &["send", &url, "-d", "hello"], None));
+    assert_eq!(stomp.queued("/queue/orders"), [b"hello".to_vec()]);
+    let hs = &ws.handshakes()[0];
+    assert_eq!(hs.path, "/ws");
+    assert_eq!(hs.subprotocols[0], "v12.stomp");
+    assert!(hs.frames.iter().all(|f| *f == "text"), "{:?}", hs.frames);
+
+    // MQTT: mqtt at /mqtt, binary frames; ws-path overrides the path.
+    let mqtt = pub_mqtt::mock::MockBroker::start(pub_mqtt::mock::MockConfig::default());
+    let ws = front(mqtt.addr);
+    let url = format!(
+        "mqtt+ws://127.0.0.1:{}/sensors/t1?ws-path=/ws&qos=1",
+        ws.addr.port()
+    );
+    ok(&run(home.path(), &["send", &url, "-d", "21.5"], None));
+    assert_eq!(mqtt.packets("PUBLISH").len(), 1);
+    let hs = &ws.handshakes()[0];
+    assert_eq!(
+        (hs.path.as_str(), hs.subprotocols[0].as_str()),
+        ("/ws", "mqtt")
+    );
+    assert!(hs.frames.iter().all(|f| *f == "binary"), "{:?}", hs.frames);
+
+    // AMQP 1.0: amqp at /, round trip.
+    let amqp = pub_amqp::mock::MockBroker::start(pub_amqp::mock::MockConfig::default());
+    let ws = front(amqp.addr);
+    let url = format!("amqp+ws://127.0.0.1:{}/queue/orders", ws.addr.port());
+    ok(&run(home.path(), &["send", &url, "-d", "over ws"], None));
+    assert_eq!(
+        ok(&run(
+            home.path(),
+            &["recv", &url, "-n", "1", "-m", "5s"],
+            None
+        )),
+        "over ws"
+    );
+    assert_eq!(ws.handshakes()[0].subprotocols, ["amqp"]);
+
+    // NATS: no subprotocol; the server's INFO comes over the WebSocket.
+    let nats = pub_nats::mock::MockServer::start(pub_nats::mock::MockConfig::default());
+    let ws = front(nats.addr);
+    let url = format!("nats+ws://127.0.0.1:{}/orders.new", ws.addr.port());
+    ok(&run(home.path(), &["send", &url, "-d", "hi"], None));
+    let info = ok(&run(home.path(), &["ping", &url], None));
+    assert!(info.contains("server_id"), "{info}");
+    assert!(ws.handshakes()[0].subprotocols.is_empty());
+
+    // Origin and Authorization; the token stays out of traces.
+    let stomp = MockBroker::start(None);
+    let ws = front(stomp.addr);
+    let url = format!(
+        "stomp+ws://127.0.0.1:{}/queue/a?ws-origin=https://ops.example&ws-authorization-env=PUB_TEST_WS_AUTH",
+        ws.addr.port()
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_pub"))
+        .args(["send", &url, "-d", "x", "-vv"])
+        .env("PUB_HOME", home.path())
+        .env("PUB_TEST_WS_AUTH", "Bearer t0ps3cret")
+        .output()
+        .unwrap();
+    ok(&out);
+    assert!(!stderr(&out).contains("t0ps3cret"), "{}", stderr(&out));
+    assert!(
+        stderr(&out).contains("WebSocket upgrade: GET /ws"),
+        "{}",
+        stderr(&out)
+    );
+    let hs = &ws.handshakes()[0];
+    assert_eq!(hs.origin.as_deref(), Some("https://ops.example"));
+    assert_eq!(hs.authorization.as_deref(), Some("Bearer t0ps3cret"));
+
+    // A wrong path is explained.
+    let ws = Bridge::start(
+        stomp.addr,
+        BridgeOptions {
+            path: Some("/stomp".into()),
+            ..Default::default()
+        },
+    );
+    let o = run(
+        home.path(),
+        &[
+            "send",
+            &format!("stomp+ws://127.0.0.1:{}/queue/a", ws.addr.port()),
+            "-d",
+            "x",
+        ],
+        None,
+    );
+    assert!(
+        !o.status.success() && stderr(&o).contains("check ws-path"),
+        "{}",
+        stderr(&o)
+    );
+}

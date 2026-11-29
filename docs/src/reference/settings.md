@@ -46,6 +46,11 @@ Every setting pub understands. Set them in a config file, in a URL query, or wit
 | `message-type` | choice | `bytes` | body type to send: text (must be UTF-8) or bytes; set per module with [module "&lt;name&gt;"] |
 | `server-spiffe-id` | spiffe-id | – | verify the server by SPIFFE ID (spiffe://domain/path, or spiffe://domain/* for any workload) against ca-file, instead of by hostname |
 | `server-name` | string | – | TLS server name (SNI) if it differs from the host |
+| `ws-path` | string | – | WebSocket path for +ws/+wss schemes (default: /mqtt for MQTT, /ws for STOMP, / otherwise) |
+| `ws-origin` | string | – | Origin header for the WebSocket upgrade, for servers that check it |
+| `ws-authorization` | secret | – | Authorization header value for the WebSocket upgrade (e.g. 'Bearer ...'), for gateways; prefer ws-authorization-env |
+| `ws-authorization-file` | path | – | file holding the ws-authorization value; must be yours and mode 0400 |
+| `ws-authorization-env` | string | – | name of an environment variable holding the ws-authorization value |
 
 ## stomp module
 

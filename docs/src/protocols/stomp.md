@@ -1,6 +1,7 @@
 # STOMP
 
-`stomp://host[:61613]/destination`, `stomps://host[:61612]` and `stomp+ssl://` (TLS). STOMP 1.0,
+`stomp://host[:61613]/destination`, `stomps://host[:61612]` and `stomp+ssl://` (TLS), and
+`stomp+ws://` / `stomp+wss://` over [WebSockets](../websockets.md). STOMP 1.0,
 1.1 and 1.2; pub offers all three and uses the version the broker picks.
 
 Commands: `send`, `recv`, `browse` (ActiveMQ), `unsub`, `move`, `ping`.

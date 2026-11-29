@@ -114,9 +114,16 @@ impl NatsSession {
         let want_tls = ctx.scheme.tls || ep.prop_bool("tls", false)?;
         let tls_first = ep.prop_bool("tls-first", false)?;
 
-        let mut conn = Connection::open_plain(ep, &ctx.scheme, trace, NatsCodec::default())?;
+        // Over WebSockets, TLS is the WebSocket's (nats+wss), from the start: the server never
+        // upgrades inside one.
+        let websocket = ctx.scheme.websocket.is_some();
+        let mut conn = if websocket {
+            Connection::open(ep, &ctx.scheme, trace, NatsCodec::default())?
+        } else {
+            Connection::open_plain(ep, &ctx.scheme, trace, NatsCodec::default())?
+        };
         conn.codec.max_frame = conn.limits().max_frame_size;
-        if tls_first {
+        if tls_first && !websocket {
             conn = conn.start_tls(ep)?;
         }
         let info = match conn
@@ -127,7 +134,7 @@ impl NatsSession {
                 .map_err(|e| err!(Protocol, "the server's INFO isn't a JSON object: {e}"))?,
             other => bail_kind!(Protocol, "expected INFO, got {}", other.name()),
         };
-        if !tls_first {
+        if !tls_first && !websocket {
             let required = info_bool(&info, "tls_required");
             let offered = required || info_bool(&info, "tls_available");
             if want_tls && !offered {

@@ -10,6 +10,7 @@
 - [Configuration](configuration.md)
   - [Credentials](credentials.md)
   - [TLS](tls.md)
+  - [WebSockets](websockets.md)
   - [Network and sockets](sockets.md)
 - [Messages](messages.md)
 - [Message formats](formats.md)

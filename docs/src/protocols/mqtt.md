@@ -1,6 +1,7 @@
 # MQTT
 
-`mqtt://host[:1883]/topic`, `mqtts://host[:8883]/topic` and `mqtt+ssl://` (TLS). MQTT 5.0 by
+`mqtt://host[:1883]/topic`, `mqtts://host[:8883]/topic` and `mqtt+ssl://` (TLS), and `mqtt+ws://` /
+`mqtt+wss://` over [WebSockets](../websockets.md). MQTT 5.0 by
 default; `-O version=3.1.1` selects 3.1.1. ActiveMQ (5.x and 6.x) speaks only 3.1.1, so set
 `version = 3.1.1` for it, in an alias or a `[module "mqtt"]` section; a broker that hangs up on
 MQTT 5 gets a hint saying so.

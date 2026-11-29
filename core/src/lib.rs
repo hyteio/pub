@@ -22,6 +22,7 @@ pub mod strategy;
 pub mod tls;
 pub mod trace;
 pub mod transport;
+pub mod ws;
 
 pub use aliases::{AliasValue, InertSetting, SettingAlias};
 /// For the [`err!`] and [`bail_kind!`] macros, so crates using them needn't depend on it.

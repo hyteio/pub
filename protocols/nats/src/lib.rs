@@ -19,21 +19,44 @@ pub use session::NatsSession;
 
 pub struct NatsModule;
 
+/// NATS over WebSockets: no subprotocol, any path. The server never upgrades to TLS inside a
+/// WebSocket: `nats+wss` is TLS from the start.
+const WEBSOCKET: pub_core::ws::WsInfo = pub_core::ws::WsInfo {
+    subprotocols: &[],
+    default_path: "/",
+    text: false,
+};
+
 const SCHEMES: &[SchemeInfo] = &[
     SchemeInfo {
         scheme: "nats",
         default_port: 4222,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "natss",
         default_port: 4222,
         tls: true,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "nats+tls",
         default_port: 4222,
         tls: true,
+        websocket: None,
+    },
+    SchemeInfo {
+        scheme: "nats+ws",
+        default_port: 80,
+        tls: false,
+        websocket: Some(WEBSOCKET),
+    },
+    SchemeInfo {
+        scheme: "nats+wss",
+        default_port: 443,
+        tls: true,
+        websocket: Some(WEBSOCKET),
     },
 ];
 

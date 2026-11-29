@@ -31,11 +31,13 @@ const SCHEMES: &[SchemeInfo] = &[
         scheme: "ramqp",
         default_port: 5672,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "ramqps",
         default_port: 5671,
         tls: true,
+        websocket: None,
     },
 ];
 

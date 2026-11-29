@@ -18,6 +18,11 @@ Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releas
 
 ### Everything else
 
+- **WebSockets** for MQTT, STOMP, NATS and AMQP 1.0: `mqtt+ws://`, `mqtt+wss://`,
+  `stomp+ws(s)://`, `nats+ws(s)://`, `amqp+ws(s)://`, on ports 80 and 443 by default. Settings
+  `ws-path`, `ws-origin`, and `ws-authorization` (or `-file`, `-env`) for gateways in front of
+  brokers. Azure Service Bus over WebSockets (port 443) needs nothing extra. See
+  [WebSockets](websockets.md).
 - **Several servers in one URL**, for every protocol: `nats://n1,nats://n2` or
   `amq://mq1:61616,mq2:61616/queue/orders`. pub connects to the first that accepts, in random order
   unless `randomize = false`. See [Several servers](targets.md#several-servers).

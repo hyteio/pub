@@ -239,6 +239,7 @@ mod tests {
                 scheme: "jv",
                 default_port: 1,
                 tls: false,
+                websocket: None,
             }]
         }
         fn verbs(&self) -> &'static [Verb] {

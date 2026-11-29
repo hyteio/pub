@@ -23,7 +23,9 @@ pub fn identify(first: &[u8]) -> Option<&'static str> {
         return Some("a STOMP port; try stomp:// or stomps://");
     }
     if first.starts_with(b"HTTP/") {
-        return Some("an HTTP server");
+        return Some(
+            "an HTTP server (a WebSocket listener? use a +ws or +wss scheme: mqtt+ws://, stomp+wss://, ...)",
+        );
     }
     if first.starts_with(b"SSH-") {
         return Some("an SSH server");

@@ -352,6 +352,37 @@ pub const CORE_SETTINGS: &[Setting] = &[
         None,
         "TLS server name (SNI) if it differs from the host",
     ),
+    // WebSocket schemes (mqtt+ws, stomp+wss, ...)
+    s(
+        "ws-path",
+        Text,
+        None,
+        "WebSocket path for +ws/+wss schemes (default: /mqtt for MQTT, /ws for STOMP, / otherwise)",
+    ),
+    s(
+        "ws-origin",
+        Text,
+        None,
+        "Origin header for the WebSocket upgrade, for servers that check it",
+    ),
+    s(
+        "ws-authorization",
+        Secret,
+        None,
+        "Authorization header value for the WebSocket upgrade (e.g. 'Bearer ...'), for gateways; prefer ws-authorization-env",
+    ),
+    s(
+        "ws-authorization-file",
+        Path,
+        None,
+        "file holding the ws-authorization value; must be yours and mode 0400",
+    ),
+    s(
+        "ws-authorization-env",
+        Text,
+        None,
+        "name of an environment variable holding the ws-authorization value",
+    ),
 ];
 
 /// Keys allowed in the `[core]` section.
@@ -966,6 +997,7 @@ mod tests {
                 scheme: "dummy",
                 default_port: 1,
                 tls: false,
+                websocket: None,
             }]
         }
         fn verbs(&self) -> &'static [crate::Verb] {
@@ -1012,6 +1044,7 @@ mod tests {
                 scheme: "other",
                 default_port: 2,
                 tls: false,
+                websocket: None,
             }]
         }
         fn verbs(&self) -> &'static [crate::Verb] {

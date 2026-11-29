@@ -346,7 +346,7 @@ mod tests {
         let mut c = server_sending(b"HTTP/1.1 400 Bad Request\r\n");
         assert_eq!(
             recv(&mut c).unwrap_err(),
-            "malformed: the server looks like an HTTP server"
+            "malformed: the server looks like an HTTP server (a WebSocket listener? use a +ws or +wss scheme: mqtt+ws://, stomp+wss://, ...)"
         );
 
         // OpenWire's greeting, then the close: the hint survives an I/O error too.

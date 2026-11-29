@@ -16,21 +16,43 @@ pub use session::MqttSession;
 
 pub struct MqttModule;
 
+/// MQTT over WebSockets: subprotocol `mqtt` (3.1.1 and 5), at `/mqtt` unless `ws-path` says.
+const WEBSOCKET: pub_core::ws::WsInfo = pub_core::ws::WsInfo {
+    subprotocols: &["mqtt"],
+    default_path: "/mqtt",
+    text: false,
+};
+
 const SCHEMES: &[SchemeInfo] = &[
     SchemeInfo {
         scheme: "mqtt",
         default_port: 1883,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "mqtts",
         default_port: 8883,
         tls: true,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "mqtt+ssl",
         default_port: 8883,
         tls: true,
+        websocket: None,
+    },
+    SchemeInfo {
+        scheme: "mqtt+ws",
+        default_port: 80,
+        tls: false,
+        websocket: Some(WEBSOCKET),
+    },
+    SchemeInfo {
+        scheme: "mqtt+wss",
+        default_port: 443,
+        tls: true,
+        websocket: Some(WEBSOCKET),
     },
 ];
 

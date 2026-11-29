@@ -46,11 +46,13 @@ const SCHEMES: &[SchemeInfo] = &[
         scheme: "amq",
         default_port: 61616,
         tls: false,
+        websocket: None,
     },
     SchemeInfo {
         scheme: "amqs",
         default_port: 61617,
         tls: true,
+        websocket: None,
     },
 ];
 

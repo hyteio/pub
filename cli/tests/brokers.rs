@@ -2989,3 +2989,141 @@ fn redpanda_send() {
         "{out}"
     );
 }
+
+// ---- WebSockets
+
+/// Subscribe with `recv_url`, publish with `send_url`, and check the message arrives.
+fn ws_pubsub(name: &str, recv_url: &str, send_url: &str, extra: &[&str]) {
+    let mut args: Vec<String> = vec!["recv".into(), recv_url.into(), "-m".into(), "15s".into()];
+    args.extend(extra.iter().map(|s| s.to_string()));
+    let l = listen(args);
+    let mut send = vec!["send", send_url, "-d", "over websockets"];
+    send.extend_from_slice(extra);
+    ok(&send);
+    let o = l.join().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "over websockets",
+        "{name}: {}",
+        stderr(&o)
+    );
+}
+
+/// MQTT over WebSockets on every broker that has it, including over TLS.
+#[test]
+#[ignore]
+fn websocket_mqtt() {
+    let ca = ca();
+    let topic = unique("ws").replace('.', "-");
+    let cases = [
+        ("mosquitto", env("PUB_IT_MOSQUITTO_WS"), vec![]),
+        (
+            "mosquitto wss",
+            env("PUB_IT_MOSQUITTO_WSS"),
+            vec!["-O", &ca],
+        ),
+        (
+            "activemq",
+            format!("mqtt+ws://{}", env("PUB_IT_ACTIVEMQ_WS")),
+            vec!["-O", "version=3.1.1"],
+        ),
+        (
+            "activemq wss",
+            format!("mqtt+wss://{}", env("PUB_IT_ACTIVEMQ_WSS")),
+            vec!["-O", "version=3.1.1", "-O", &ca],
+        ),
+        (
+            "artemis",
+            format!("mqtt+ws://{}", env("PUB_IT_ARTEMIS_WS")),
+            vec![],
+        ),
+        (
+            "rabbitmq",
+            env("PUB_IT_RABBITMQ_WEB_MQTT"),
+            vec!["-O", "ws-path=/ws"],
+        ),
+    ];
+    for (name, base, extra) in &cases {
+        let url = format!("{base}/{topic}/{}", name.replace(' ', "-"));
+        ws_pubsub(name, &url, &url, extra);
+    }
+}
+
+/// STOMP over WebSockets: queues on ActiveMQ, Artemis and RabbitMQ Web STOMP.
+#[test]
+#[ignore]
+fn websocket_stomp() {
+    let ca = ca();
+    let cases = [
+        (
+            "activemq",
+            format!("stomp+ws://{}", env("PUB_IT_ACTIVEMQ_WS")),
+            vec![],
+        ),
+        (
+            "activemq wss",
+            format!("stomp+wss://{}", env("PUB_IT_ACTIVEMQ_WSS")),
+            vec!["-O", ca.as_str()],
+        ),
+        (
+            "artemis",
+            format!("stomp+ws://{}", env("PUB_IT_ARTEMIS_WS")),
+            vec![],
+        ),
+        // RabbitMQ's virtual host is `/`, not the URL's host.
+        (
+            "rabbitmq",
+            env("PUB_IT_RABBITMQ_WEB_STOMP"),
+            vec!["-O", "vhost=/"],
+        ),
+    ];
+    for (name, base, extra) in &cases {
+        let q = format!("{base}/queue/{}", unique("wsstomp"));
+        let mut send = vec!["send", q.as_str(), "-d", "over websockets"];
+        send.extend_from_slice(extra);
+        ok(&send);
+        let mut recv = vec!["recv", q.as_str(), "-n", "1", "-m", "10s"];
+        recv.extend_from_slice(extra);
+        assert_eq!(ok(&recv), "over websockets", "{name}");
+    }
+}
+
+/// NATS over WebSockets: plain with a user, and TLS with a token.
+#[test]
+#[ignore]
+fn websocket_nats() {
+    let ca = ca();
+    let subject = unique("ws");
+    let ws = format!("{}/{subject}.plain", env("PUB_IT_NATS_WS"));
+    ws_pubsub("nats", &ws, &ws, &[]);
+    let info = ok(&["ping", &env("PUB_IT_NATS_WS")]);
+    assert!(info.contains("server_id"), "{info}");
+    let wss = format!("{}/{subject}.tls", env("PUB_IT_NATS_WSS"));
+    ws_pubsub("nats wss", &wss, &wss, &["-O", &ca]);
+}
+
+/// AMQP 1.0 over WebSockets (Artemis), and a wrong path explained (Mosquitto takes any path,
+/// so this uses RabbitMQ's).
+#[test]
+#[ignore]
+fn websocket_amqp_and_paths() {
+    let q = format!(
+        "amqp+ws://{}/queue/{}",
+        env("PUB_IT_ARTEMIS_WS"),
+        unique("wsamqp")
+    );
+    ok(&["send", &q, "-d", "amqp over websockets"]);
+    assert_eq!(
+        ok(&["recv", &q, "-n", "1", "-m", "10s"]),
+        "amqp over websockets"
+    );
+    let o = pub_cmd(
+        &[
+            "ping",
+            &format!("{}?ws-path=/nope", env("PUB_IT_RABBITMQ_WEB_STOMP")),
+        ],
+        None,
+    );
+    assert!(!o.status.success(), "{}", stderr(&o));
+    eprintln!("wrong path: {}", stderr(&o));
+}
