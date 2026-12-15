@@ -67,7 +67,7 @@ fn connects_with_sasl_and_reports_the_broker() {
         ..Default::default()
     });
     let url = secured.url("");
-    let s = connect(&url.replace("amqp://", "amqp://app:s3cret@")).unwrap();
+    let mut s = connect(&url.replace("amqp://", "amqp://app:s3cret@")).unwrap();
     assert_eq!(
         s.info().iter().find(|(k, _)| k == "sasl").unwrap().1,
         "PLAIN"

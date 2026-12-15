@@ -2,14 +2,16 @@
 
 `nats://host[:4222]/subject`, and `natss://` or `nats+tls://` to require TLS (also port 4222);
 `nats+ws://` / `nats+wss://` over [WebSockets](../websockets.md).
-Core NATS: publishing and subscribing. JetStream (streams, durable consumers, acknowledgements)
-isn't supported yet.
+Core NATS publishing and subscribing, and [JetStream](#jetstream): acknowledged sends, consumers
+that acknowledge what they receive, browsing streams, durable consumers and listing streams.
 
-Commands: `send`, `recv`, `ping`.
+Commands: `send`, `recv`, `browse`, `unsub`, `dest list`, `ping`.
 
 ```bash
 pub recv 'nats://demo.nats.io/orders.>' -n 0 -m 30s -i
 pub send nats://demo.nats.io/orders.new -d '{"id":1}' -t application/json
+pub browse nats://demo.nats.io/orders.new             # a JetStream stream's messages
+pub recv 'nats://demo.nats.io/orders.>?deliver=all' --durable audit
 pub ping nats://demo.nats.io
 ```
 
@@ -34,7 +36,9 @@ token (`orders.*.new`), `>` for the rest (`orders.>`); sending needs a full subj
 
 Core NATS doesn't acknowledge messages: **a received message is delivered at most once**. A
 message published while no one is subscribed is gone, and one that arrives as `recv` stops is
-lost. (pub's other protocols acknowledge after the message is written out, at least once.)
+lost. (pub's other protocols acknowledge after the message is written out, at least once.) When a
+JetStream stream captures the subject, `recv` reads it through JetStream instead: [at least
+once](#jetstream).
 
 A send ends with a PING/PONG round trip, so a subject the server refuses (permissions) or a
 connection problem is reported for that send, with a non-zero exit code.
@@ -54,6 +58,55 @@ connection problem is reported for that send, with a non-zero exit code.
 Headers need NATS 2.2 or later; a server without them can still take a plain body. The server's
 `max_payload` (1 MB by default) is checked before sending. Property names starting `Nats-` are
 NATS's own and can't be used.
+
+## JetStream
+
+JetStream keeps messages in streams, each capturing some subjects. pub finds the stream that
+captures the URL's subject, so the URL stays the same: `nats://host/orders.new`.
+
+| Command | With JetStream |
+|---|---|
+| `send` | the stream acknowledges the message (`-v` shows the stream and sequence); a repeated `Nats-Msg-Id` is reported, not stored twice |
+| `recv` | each message is acknowledged once it's written out: **at least once**. An unacknowledged message comes back after `ack-wait` |
+| `recv --durable NAME` | a durable consumer NAME, created the first time; later runs carry on where it left off |
+| `browse` | the stream's messages, from the first to the last when browsing started; nothing is consumed |
+| `unsub --durable NAME` | deletes the durable consumer (exit 2 if there's none) |
+| `dest list` | the streams: `stream://ORDERS subjects=orders.> messages=3 bytes=120` (`--all` adds KV buckets and object stores) |
+| `ping` | adds the account's streams, consumers and storage |
+
+With `jetstream = auto`, the default, `send` and `recv` use JetStream when a stream captures the
+subject and core NATS when none does (or the server has no JetStream). `browse`, `--durable` and
+`unsub` always need a stream.
+
+| Setting | Default | |
+|---|---|---|
+| `jetstream` | `auto` | `on`: always (fail when no stream captures the subject); `off`: core NATS only |
+| `stream` | – | the stream to use, instead of finding it; with no subject, `browse` and `recv` read the whole stream |
+| `deliver` | `new` (`recv`), `all` (`browse`) | where reading starts: `all`, `new`, `last`, `last-per-subject` |
+| `start-sequence` | – | start at this stream sequence |
+| `start-time` | – | start at this time: `2026-11-29T10:00:00Z`, or how long ago (`1h`) |
+| `ack-wait` | `30s` | how long JetStream waits for `recv`'s acknowledgement before sending the message again |
+| `js-domain` | – | the JetStream domain (leaf nodes): uses `$JS.<domain>.API` |
+| `js-api-prefix` | – | the API prefix, for JetStream imported from another account |
+
+```bash
+pub recv 'nats://n1/orders.>?deliver=all' --durable audit -n 100    # the first 100, then the next
+pub recv 'nats://n1/orders.>?start-time=1h' -n 0 -m 10s              # the last hour's
+pub browse 'nats://n1?stream=ORDERS' -F json                         # the whole stream
+pub unsub nats://n1/orders.new --durable audit
+```
+
+- `deliver`, `start-sequence` and `start-time` apply when pub creates the consumer: a durable
+  consumer that already exists carries on from where it is.
+- `recv` without `--durable` uses a consumer of its own, deleted when it's done. `--no-ack`
+  reads without acknowledging: through a durable consumer, the messages come back after `ack-wait`.
+- Received messages carry `message-id` (`Nats-Msg-Id`, else `STREAM@sequence`), `timestamp`
+  (when the stream stored it), `delivery-count` and `redelivered`, and the protocol headers
+  `stream` and `sequence`.
+- Not supported: selectors (JetStream filters by subject: the URL's), `queue-group` (several
+  `recv`s sharing a `--durable` consumer split its messages), `reply-to` on a captured subject
+  (JetStream doesn't store it; `jetstream = off` publishes with core NATS), and creating or
+  deleting streams (the `nats` CLI does: `nats stream add`).
 
 ## TLS
 

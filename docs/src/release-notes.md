@@ -9,7 +9,11 @@ Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releas
 
 - **NATS** (`nats://`, `natss://`, `nats+tls://`): `send`, `recv` and `ping` for core NATS, with
   wildcards, queue groups, headers, and logins by user and password, token, NKEY or `.creds` file.
-  See [NATS](protocols/nats.md).
+  And JetStream: when a stream captures the subject, `send` waits for the stream's acknowledgement
+  and `recv` acknowledges each message (at least once). `browse` reads a stream, `--durable NAME`
+  uses a durable consumer that resumes, `unsub` deletes it, and `dest list` lists the streams.
+  Where reading starts: `deliver`, `start-sequence` or `start-time`. See
+  [NATS](protocols/nats.md#jetstream).
 - **Apache Kafka** 4.0 and newer (`kafka://`, `kafkas://`, `kafka+ssl://`): `send`, `recv`,
   `browse` and `ping`. Records go to their partition's leader, with the same partition per key as
   Java's producer; `acks`, gzip and zstd, and SASL PLAIN and SCRAM logins. Reading takes no

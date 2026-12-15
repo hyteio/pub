@@ -52,7 +52,7 @@ fn login_vhost_and_info() {
         credentials: Some(("app".into(), "s3cret".into())),
     });
     let url = broker.url("");
-    let s = connect(&url.replace("ramqp://", "ramqp://app:s3cret@")).unwrap();
+    let mut s = connect(&url.replace("ramqp://", "ramqp://app:s3cret@")).unwrap();
     let info = s.info();
     assert!(
         info.contains(&("product".into(), "mock 1.0".into())),

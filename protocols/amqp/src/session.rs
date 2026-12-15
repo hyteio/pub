@@ -899,7 +899,7 @@ enum Mode {
 }
 
 impl Session for AmqpSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let o = &self.remote_open;
         let prop = |k: &str| {
             o.properties

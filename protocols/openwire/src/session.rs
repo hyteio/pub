@@ -1511,7 +1511,7 @@ impl OpenWireSession {
 }
 
 impl Session for OpenWireSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let mut info = vec![
             ("version".to_string(), self.negotiated.version.to_string()),
             (

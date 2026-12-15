@@ -191,7 +191,10 @@ fn exit_codes() {
     let code = |args: &[&str]| run(home.path(), args, None).status.code();
 
     // unsupported scheme / unknown alias / usage
-    assert_eq!(code(&["browse", "nats://company.com/a"]), Some(1));
+    assert_eq!(
+        code(&["unsub", "kafka://company.com/a", "--durable", "x"]),
+        Some(1)
+    );
     assert_eq!(code(&["send", "jms.company.com", "-d", "x"]), Some(3));
     assert_eq!(code(&["send", "stomp://h", "-d", "x"]), Some(2));
 
@@ -2249,13 +2252,25 @@ fn nats_send_receive() {
     // The token never shows, in traces or errors.
     assert!(!stderr(&out).contains("s3cr3t"), "{}", stderr(&out));
 
-    // Commands NATS doesn't support (yet) are refused clearly.
+    // Commands NATS doesn't support are refused clearly.
+    let o = run(
+        home.path(),
+        &["move", &format!("{base}/orders.new"), "--to", "orders.old"],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    // Browse needs JetStream, which this server hasn't.
     let o = run(
         home.path(),
         &["browse", &format!("{base}/orders.new")],
         None,
     );
     assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("JetStream isn't available"),
+        "{}",
+        stderr(&o)
+    );
     // A wrong token is a refused login.
     let bad = server
         .url("/orders.new")
@@ -2263,6 +2278,95 @@ fn nats_send_receive() {
     let o = run(home.path(), &["send", &bad, "-d", "x"], None);
     assert_eq!(o.status.code(), Some(67), "{}", stderr(&o));
     assert!(!stderr(&o).contains("wrong@"), "{}", stderr(&o));
+}
+
+/// JetStream end to end: acknowledged sends, browse, recv from the start with a durable consumer
+/// that resumes, unsub, dest list and ping.
+#[test]
+fn nats_jetstream() {
+    use pub_nats::mock::{MockConfig, MockServer};
+    let home = tempfile::tempdir().unwrap();
+    let server = MockServer::start(MockConfig {
+        jetstream: true,
+        ..Default::default()
+    });
+    server.add_stream("ORDERS", &["orders.>"]);
+    let url = server.url("/orders.new");
+
+    let out = run(home.path(), &["send", &url, "-d", "first", "-v"], None);
+    ok(&out);
+    assert!(
+        stderr(&out).contains("stored in stream ORDERS, sequence 1"),
+        "{}",
+        stderr(&out)
+    );
+    for body in ["second", "third"] {
+        ok(&run(
+            home.path(),
+            &["send", &url, "-d", body, "-P", "region=EU"],
+            None,
+        ));
+    }
+
+    let out = run(home.path(), &["browse", &url], None);
+    assert_eq!(ok(&out), "firstsecondthird");
+
+    let durable = format!("{url}?deliver=all");
+    let out = run(
+        home.path(),
+        &[
+            "recv",
+            &durable,
+            "--durable",
+            "audit",
+            "-n",
+            "2",
+            "-F",
+            "json",
+        ],
+        None,
+    );
+    let lines = ok(&out);
+    let msgs: Vec<serde_json::Value> = lines
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(msgs.len(), 2, "{lines}");
+    assert_eq!(msgs[0]["body"]["data"], "first");
+    assert_eq!(msgs[1]["fields"]["message-id"], "ORDERS@2");
+    assert_eq!(msgs[1]["properties"]["region"], "EU");
+    // Resumes with the third.
+    let out = run(
+        home.path(),
+        &["recv", &url, "--durable", "audit", "-n", "1"],
+        None,
+    );
+    assert_eq!(ok(&out), "third");
+    assert_eq!(server.acks(), 3);
+
+    ok(&run(
+        home.path(),
+        &["unsub", &url, "--durable", "audit"],
+        None,
+    ));
+    let o = run(home.path(), &["unsub", &url, "--durable", "audit"], None);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+
+    let out = run(home.path(), &["dest", "list", &server.url("")], None);
+    assert_eq!(
+        ok(&out).trim(),
+        "stream://ORDERS subjects=orders.> messages=3 bytes=16"
+    );
+    let out = run(home.path(), &["ping", &server.url("")], None);
+    assert!(ok(&out).contains("jetstream_streams"), "{}", ok(&out));
+
+    // Not captured: core NATS, and nothing waits for an ack.
+    ok(&run(
+        home.path(),
+        &["send", &server.url("/billing.new"), "-d", "x"],
+        None,
+    ));
+    assert_eq!(server.stream_messages("ORDERS").len(), 3);
 }
 
 /// Kafka end to end: keys from -H and ?record-key=, a replayed JSON message whose group-id becomes the

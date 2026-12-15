@@ -373,7 +373,7 @@ pub trait Module: Send + Sync {
 /// which reports the verb as unsupported.
 pub trait Session {
     /// Server/session details shown by `pub ping`.
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         Vec::new()
     }
 

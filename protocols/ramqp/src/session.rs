@@ -790,7 +790,7 @@ impl RamqpSession {
 }
 
 impl Session for RamqpSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let s = |k: &str| table_str(&self.server_properties, k);
         let mut info = vec![("version".to_string(), "0-9-1".to_string())];
         if let Some(p) = s("product") {

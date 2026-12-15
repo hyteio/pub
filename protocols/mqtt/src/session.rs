@@ -584,7 +584,7 @@ fn check_topic_name(topic: &str) -> Result<()> {
 }
 
 impl Session for MqttSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let p = &self.connack.props;
         let version = if self.level == PROTOCOL_LEVEL_5 {
             "5"

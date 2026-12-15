@@ -27,7 +27,7 @@ fn send(s: &mut Box<dyn pub_core::Session>, topic: &str, m: &Message) -> pub_cor
 #[test]
 fn ping_shows_the_cluster() {
     let c = MockCluster::start(MockConfig::default());
-    let s = connect(&c.url("?client-id=orders-app")).unwrap();
+    let mut s = connect(&c.url("?client-id=orders-app")).unwrap();
     let info = s.info();
     assert!(info.contains(&("cluster_id".into(), "mock-cluster".into())));
     assert!(info.contains(&("produce_versions".into(), "3-12".into())));
@@ -253,7 +253,7 @@ fn bootstrap_lists() {
         c.addrs[0]
     );
     let ep = Endpoint::parse(&url).unwrap();
-    let s = connect_any(&KafkaModule, &ep, &ctx()).unwrap();
+    let mut s = connect_any(&KafkaModule, &ep, &ctx()).unwrap();
     assert!(
         s.info()
             .contains(&("cluster_id".into(), "mock-cluster".into()))

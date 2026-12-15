@@ -945,7 +945,7 @@ pub fn record_for(ep: &Endpoint, msg: &Message, trace: &Trace) -> Result<Record>
 }
 
 impl Session for KafkaSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if let Some(c) = &self.metadata.cluster_id {
             out.push(("cluster_id".into(), c.clone()));

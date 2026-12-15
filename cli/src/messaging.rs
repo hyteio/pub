@@ -688,7 +688,7 @@ fn consume(registry: &Registry, c: Consume) -> Result<(usize, String)> {
 pub fn ping(registry: &Registry, args: PingArgs) -> Result<()> {
     let (ep, _) = resolve(registry, &args.conn)?;
     let start = Instant::now();
-    let session = connect(registry, &ep, &args.conn, Verb::Ping)?;
+    let mut session = connect(registry, &ep, &args.conn, Verb::Ping)?;
     let elapsed = start.elapsed();
     let info = session.info();
     with_session(session, |_| Ok(()))?;

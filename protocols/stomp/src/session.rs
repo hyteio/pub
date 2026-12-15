@@ -487,7 +487,7 @@ fn copy_of(message: &Frame, to: &Destination) -> Frame {
 }
 
 impl Session for StompSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let mut info = vec![("version".to_string(), self.version.clone())];
         for key in ["server", "session", "heart-beat"] {
             if let Some(v) = self.connected.get(key) {

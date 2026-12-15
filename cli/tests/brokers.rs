@@ -868,6 +868,7 @@ const SUBSCRIBED: &[&str] = &[
     "* subscribed to ",  // STOMP (after the RECEIPT), MQTT (after SUBACK)
     "* receiving from ", // AMQP 1.0 (after the broker's attach)
     "* consuming ",      // OpenWire (after the ConsumerInfo response), AMQP 0-9-1
+    "* reading stream ", // JetStream (after the consumer is created)
 ];
 
 /// Start `pub recv` in the background: a subscriber that must exist before
@@ -2490,6 +2491,151 @@ fn nats_publish_subscribe() {
 
     let wrong = env("PUB_IT_NATS").replacen("nats://", "nats://app:wrong@", 1);
     assert_eq!(code(&["ping", &wrong]), Some(67));
+}
+
+/// A JetStream API call over a raw NATS connection (pub doesn't create streams): the reply's JSON.
+fn nats_api(subject: &str, body: &str) -> Json {
+    let url = env("PUB_IT_NATS");
+    let addr = url.trim_start_matches("nats://").trim_end_matches('/');
+    let tcp = std::net::TcpStream::connect(addr).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut w = tcp.try_clone().unwrap();
+    let mut r = BufReader::new(tcp);
+    let mut line = String::new();
+    r.read_line(&mut line).unwrap(); // INFO
+    write!(
+        w,
+        "CONNECT {{\"user\":\"app\",\"pass\":\"s3cret\",\"verbose\":false,\"headers\":true}}\r\nSUB _INBOX.it 1\r\nPUB {subject} _INBOX.it {}\r\n{body}\r\n",
+        body.len()
+    )
+    .unwrap();
+    loop {
+        line.clear();
+        r.read_line(&mut line).unwrap();
+        if let Some(rest) = line.strip_prefix("MSG ") {
+            let len: usize = rest.split_whitespace().last().unwrap().parse().unwrap();
+            let mut payload = vec![0; len + 2];
+            r.read_exact(&mut payload).unwrap();
+            return serde_json::from_slice(&payload[..len]).unwrap();
+        }
+        assert!(!line.starts_with("-ERR"), "{subject}: {line}");
+        assert!(!line.is_empty(), "{subject}: no reply");
+    }
+}
+
+/// JetStream on a real server: acknowledged sends and duplicates, browse, durable consumers that
+/// resume and redeliver what wasn't acked, live recv, unsub, dest list, ping.
+#[test]
+#[ignore]
+fn nats_jetstream() {
+    let base = env("PUB_IT_NATS").replacen("nats://", "nats://app:s3cret@", 1);
+    let root = unique("js").replace('.', "-");
+    let stream = root.to_ascii_uppercase().replace('-', "_");
+    let created = nats_api(
+        &format!("$JS.API.STREAM.CREATE.{stream}"),
+        &format!(r#"{{"name":"{stream}","subjects":["{root}.>"],"storage":"memory"}}"#),
+    );
+    assert!(created.get("error").is_none(), "{created}");
+    let url = format!("{base}/{root}.orders");
+
+    let o = pub_cmd(&["send", &url, "-d", "one", "-v"], None);
+    assert!(
+        stderr(&o).contains(&format!("stored in stream {stream}, sequence 1")),
+        "{}",
+        stderr(&o)
+    );
+    for _ in 0..2 {
+        ok(&["send", &url, "-d", "two", "-H", "Nats-Msg-Id: it-2"]);
+    }
+    ok(&["send", &url, "-d", "three", "-P", "region=EU"]);
+    assert_eq!(ok(&["browse", &url, "-l"]), "one\ntwo\nthree\n");
+    // Browsing consumed nothing.
+    assert_eq!(ok(&["browse", &url, "-n", "1"]), "one");
+
+    // A durable consumer from the start, resuming.
+    let from_start = format!("{url}?deliver=all");
+    let out = ok(&[
+        "recv",
+        &from_start,
+        "--durable",
+        "audit",
+        "-n",
+        "2",
+        "-F",
+        "json",
+    ]);
+    let msgs: Vec<Json> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(msgs.len(), 2, "{out}");
+    assert_eq!(msgs[0]["body"]["data"], "one");
+    assert_eq!(msgs[0]["fields"]["message-id"], format!("{stream}@1"));
+    assert_eq!(msgs[1]["fields"]["message-id"], "it-2");
+    assert_eq!(msgs[1]["fields"]["delivery-count"], 1);
+    let out = ok(&[
+        "recv",
+        &url,
+        "--durable",
+        "audit",
+        "-n",
+        "5",
+        "-m",
+        "2s",
+        "-F",
+        "json",
+    ]);
+    let msgs: Vec<Json> = out
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(msgs.len(), 1, "{out}");
+    assert_eq!(msgs[0]["properties"]["region"], "EU");
+    ok(&["unsub", &url, "--durable", "audit"]);
+    assert_eq!(code(&["unsub", &url, "--durable", "audit"]), Some(2));
+
+    // Not acked: redelivered after ack-wait.
+    let worker = format!("{url}?deliver=all&ack-wait=1s");
+    assert_eq!(ok(&["recv", &worker, "--durable", "w", "--no-ack"]), "one");
+    thread::sleep(Duration::from_millis(1500));
+    let out = ok(&["recv", &worker, "--durable", "w", "-F", "json"]);
+    let m: Json = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(m["body"]["data"], "one");
+    assert_eq!(m["fields"]["delivery-count"], 2);
+    assert_eq!(m["fields"]["redelivered"], true);
+    ok(&["unsub", &url, "--durable", "w"]);
+
+    // Live: recv starts with new messages.
+    let l = listen(vec![
+        "recv".into(),
+        format!("{base}/{root}.>"),
+        "-n".into(),
+        "1".into(),
+        "-m".into(),
+        "10s".into(),
+    ]);
+    ok(&["send", &format!("{base}/{root}.live"), "-d", "live"]);
+    let o = l.join().unwrap();
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "live", "{}", stderr(&o));
+
+    let list = ok(&["dest", "list", &base]);
+    assert!(
+        list.contains(&format!("stream://{stream} subjects={root}.> messages=4")),
+        "{list}"
+    );
+    assert!(ok(&["ping", &base]).contains("jetstream_streams"));
+    // A subject no stream captures is core NATS; jetstream=on refuses it.
+    ok(&["send", &format!("{base}/{root}-core.x"), "-d", "x"]);
+    assert_eq!(
+        code(&[
+            "send",
+            &format!("{base}/{root}-core.x?jetstream=on"),
+            "-d",
+            "x"
+        ]),
+        Some(2)
+    );
+    nats_api(&format!("$JS.API.STREAM.DELETE.{stream}"), "");
 }
 
 /// Logging in with an NKEY seed file.

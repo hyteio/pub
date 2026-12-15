@@ -23,23 +23,25 @@ use pub_core::{
     bail_kind, err,
 };
 
-use crate::codec::{Frame, NatsCodec, Publish, decode_headers, encode_headers};
+use crate::codec::{Frame, NatsCodec, Publish, decode_headers};
+use crate::jetstream::{JsConfig, JsState};
 use crate::mapping;
 use crate::nkeys::{NKey, parse_creds};
 
 pub struct NatsSession {
-    conn: Connection<NatsCodec>,
-    info: Map<String, Value>,
+    pub(crate) conn: Connection<NatsCodec>,
+    pub(crate) info: Map<String, Value>,
     max_payload: Option<usize>,
-    headers: bool,
+    pub(crate) headers: bool,
     tls: bool,
-    queue_group: Option<String>,
+    pub(crate) queue_group: Option<String>,
     next_sid: u64,
     /// Send a PING after this much quiet while waiting for messages.
-    ping_every: Option<Duration>,
+    pub(crate) ping_every: Option<Duration>,
     max_pings_out: u32,
-    pings_out: u32,
-    last_sent: Instant,
+    pub(crate) pings_out: u32,
+    pub(crate) last_sent: Instant,
+    pub(crate) js: JsState,
 }
 
 /// How pub proves who it is: the CONNECT fields.
@@ -101,6 +103,7 @@ fn info_bool(info: &Map<String, Value>, key: &str) -> bool {
 impl NatsSession {
     pub fn connect(ep: &Endpoint, ctx: &Context) -> Result<Self> {
         let login = login(ep)?;
+        let js = JsConfig::from_endpoint(ep)?;
         let mut trace = ctx.trace.clone();
         for secret in [ep.password.as_deref(), ep.prop("token")]
             .into_iter()
@@ -222,6 +225,11 @@ impl NatsSession {
                 .unwrap_or(2),
             pings_out: 0,
             last_sent: Instant::now(),
+            js: JsState {
+                config: js,
+                inbox: None,
+                streams: Default::default(),
+            },
         };
         session
             .await_pong(session.conn.reply_deadline())
@@ -238,14 +246,32 @@ impl NatsSession {
         Ok(session)
     }
 
-    fn send(&mut self, f: &Frame) -> Result<()> {
+    pub(crate) fn new_sid(&mut self) -> String {
+        self.next_sid += 1;
+        self.next_sid.to_string()
+    }
+
+    /// A keep-alive PING while waiting, failing once too many go unanswered.
+    pub(crate) fn ping_or_fail(&mut self) -> Result<()> {
+        if self.pings_out >= self.max_pings_out {
+            bail_kind!(
+                Timeout,
+                "the server didn't answer {} PINGs; connection presumed dead",
+                self.pings_out
+            );
+        }
+        self.pings_out += 1;
+        self.send(&Frame::Ping)
+    }
+
+    pub(crate) fn send(&mut self, f: &Frame) -> Result<()> {
         self.conn.send(f)?;
         self.last_sent = Instant::now();
         Ok(())
     }
 
     /// The next frame from the server, answering its PINGs, until `deadline`.
-    fn next_frame(&mut self, deadline: Option<Instant>) -> Result<Option<Frame>> {
+    pub(crate) fn next_frame(&mut self, deadline: Option<Instant>) -> Result<Option<Frame>> {
         loop {
             match self.conn.recv_until(deadline)? {
                 Some(Frame::Ping) => self.send(&Frame::Pong)?,
@@ -257,7 +283,7 @@ impl NatsSession {
     }
 
     /// Wait for the PONG to our PING, failing on `-ERR`.
-    fn await_pong(&mut self, deadline: Option<Instant>) -> Result<()> {
+    pub(crate) fn await_pong(&mut self, deadline: Option<Instant>) -> Result<()> {
         loop {
             match self.next_frame(deadline)? {
                 Some(Frame::Pong) => return Ok(()),
@@ -270,7 +296,7 @@ impl NatsSession {
 
     fn subject<'a>(&self, destination: &'a Destination) -> Result<&'a str> {
         let s = destination.name.as_str();
-        if s.is_empty() {
+        if s.is_empty() && self.js.config.stream.is_none() {
             bail_kind!(
                 Usage,
                 "no subject: give it as the URL path (nats://host/orders.new) or --dest"
@@ -281,7 +307,7 @@ impl NatsSession {
 }
 
 /// A server `-ERR` as an error of the right kind.
-fn server_error(e: &str) -> anyhow::Error {
+pub(crate) fn server_error(e: &str) -> anyhow::Error {
     let lower = e.to_ascii_lowercase();
     if lower.contains("authorization") || lower.contains("authentication") {
         err!(Auth, "login refused by the server: {e}")
@@ -293,7 +319,7 @@ fn server_error(e: &str) -> anyhow::Error {
 }
 
 impl Session for NatsSession {
-    fn info(&self) -> Vec<(String, String)> {
+    fn info(&mut self) -> Vec<(String, String)> {
         let mut out = Vec::new();
         for key in [
             "server_name",
@@ -323,6 +349,7 @@ impl Session for NatsSession {
                 .collect();
             out.push(("connect_urls".into(), urls.join(", ")));
         }
+        out.extend(self.js_info());
         out
     }
 
@@ -334,18 +361,15 @@ impl Session for NatsSession {
                 "wildcards (*, >) are for receiving; '{subject}' isn't a subject you can send to"
             );
         }
+        if subject.is_empty() {
+            bail_kind!(
+                Usage,
+                "no subject to send to: a stream isn't one; give the subject in the URL"
+            );
+        }
         let (reply, mut headers) = mapping::outgoing(msg);
         headers.extend(destination.options.iter().cloned());
-        let headers = if headers.is_empty() {
-            None
-        } else if !self.headers {
-            bail_kind!(
-                Unsupported,
-                "this NATS server doesn't support headers (NATS 2.2+), so the message's fields and properties can't be sent"
-            );
-        } else {
-            Some(encode_headers(&headers)?)
-        };
+        let headers = self.header_block(&headers)?;
         let size = headers.as_ref().map_or(0, Vec::len) + msg.body.len();
         if let Some(max) = self.max_payload
             && size > max
@@ -354,6 +378,9 @@ impl Session for NatsSession {
                 Usage,
                 "the message is {size} bytes; the server's max_payload is {max}"
             );
+        }
+        if self.js_send(&subject, msg, headers.clone())? {
+            return Ok(());
         }
         self.send(&Frame::Pub(Publish {
             subject,
@@ -377,8 +404,13 @@ impl Session for NatsSession {
             bail_kind!(Unsupported, "NATS has no message selectors");
         }
         let subject = self.subject(destination)?.to_string();
-        self.next_sid += 1;
-        let sid = self.next_sid.to_string();
+        if let Some(n) = self.js_receive(&subject, opts, sink)? {
+            return Ok(n);
+        }
+        if subject.is_empty() {
+            bail_kind!(Usage, "no subject: core NATS needs one to subscribe to");
+        }
+        let sid = self.new_sid();
         self.send(&Frame::Sub {
             subject: subject.clone(),
             queue: self.queue_group.clone(),
@@ -422,21 +454,55 @@ impl Session for NatsSession {
                         break;
                     }
                     if ping_at.is_some_and(|t| now >= t) {
-                        if self.pings_out >= self.max_pings_out {
-                            bail_kind!(
-                                Timeout,
-                                "the server didn't answer {} PINGs; connection presumed dead",
-                                self.pings_out
-                            );
-                        }
-                        self.pings_out += 1;
-                        self.send(&Frame::Ping)?;
+                        self.ping_or_fail()?;
                     }
                 }
             }
         }
         self.send(&Frame::Unsub { sid, max: None })?;
         Ok(received)
+    }
+
+    fn browse(
+        &mut self,
+        destination: &Destination,
+        opts: &ReceiveOptions,
+        sink: &mut dyn FnMut(Message) -> Result<()>,
+    ) -> Result<usize> {
+        if opts.selector.is_some() {
+            bail_kind!(
+                Unsupported,
+                "NATS has no message selectors (JetStream filters by subject: put it in the URL)"
+            );
+        }
+        let subject = self.subject(destination)?.to_string();
+        self.js_browse(&subject, opts, sink)
+    }
+
+    fn unsubscribe(&mut self, destination: &Destination, name: &str) -> Result<()> {
+        self.js_unsubscribe(destination, name)
+    }
+
+    fn list_destinations(
+        &mut self,
+        kinds: pub_core::module::DestinationKinds,
+        _wait: Duration,
+    ) -> Result<Vec<String>> {
+        self.js_streams(kinds.internal)
+    }
+
+    fn create_destination(&mut self, _destination: &Destination) -> Result<()> {
+        bail_kind!(
+            Unsupported,
+            "pub doesn't create JetStream streams; the nats CLI does (nats stream add)"
+        )
+    }
+
+    fn delete_destination(&mut self, _destination: &Destination) -> Result<()> {
+        bail_kind!(
+            Unsupported,
+            "pub doesn't delete JetStream streams; the nats CLI does (nats stream rm)"
+        )
     }
 
     fn close(&mut self) -> Result<()> {

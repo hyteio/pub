@@ -66,7 +66,7 @@ fn listen(url: String, count: usize) -> thread::JoinHandle<Vec<Message>> {
 #[test]
 fn connect_and_ping_info() {
     let server = MockServer::start(MockConfig::default());
-    let s = connect(&server.url("")).unwrap();
+    let mut s = connect(&server.url("")).unwrap();
     let info = s.info();
     assert!(info.contains(&("server_name".into(), "mock".into())));
     assert!(info.contains(&("version".into(), "2.10.0".into())));
@@ -310,6 +310,6 @@ fn a_server_list_skips_servers_that_are_down() {
     );
     let ep = endpoint(&url);
     assert_eq!(ep.servers.len(), 2);
-    let s = connect_any(&NatsModule, &ep, &ctx()).unwrap();
+    let mut s = connect_any(&NatsModule, &ep, &ctx()).unwrap();
     assert!(s.info().contains(&("server_name".into(), "mock".into())));
 }

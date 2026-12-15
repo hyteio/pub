@@ -221,6 +221,14 @@ Destination options, passed through to the broker:
 | `queue-group` | string | – | receive as part of a queue group: each message goes to one member |
 | `ping-interval` | duration | `2m` | PING the server after this much quiet while receiving (0 = never) |
 | `max-pings-out` | count | `2` | unanswered PINGs before the connection is presumed dead |
+| `jetstream` | choice | `auto` | auto = send and recv use JetStream when a stream captures the subject; on = always (fail without one); off = core NATS only |
+| `stream` | string | – | the JetStream stream to use; default: the one capturing the subject |
+| `deliver` | choice | – | where a JetStream consumer starts (default: recv new, browse all; a durable consumer only when pub creates it) |
+| `start-sequence` | count | – | start a JetStream consumer at this stream sequence |
+| `start-time` | string | – | start a JetStream consumer at this time: RFC 3339 (2026-11-29T10:00:00Z) or how long ago (1h) |
+| `ack-wait` | duration | `30s` | JetStream redelivers a message recv didn't acknowledge within this |
+| `js-domain` | string | – | JetStream domain (leaf nodes, hubs): uses $JS.&lt;domain&gt;.API |
+| `js-api-prefix` | string | – | JetStream API prefix for an imported account (default $JS.API) |
 | `tls-first` | bool | `false` | start TLS before the server's INFO, for servers with handshake_first |
 | `token` | secret | – | auth token (also nats://TOKEN@host); prefer token-file or token-env |
 | `token-file` | path | – | file holding the auth token; must be yours and mode 0400 (see core.config.secret-file-*) |

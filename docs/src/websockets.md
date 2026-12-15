@@ -46,7 +46,6 @@ the URL's user and password) works as usual inside the WebSocket.
 | Broker | Protocols | Usual port (ws / wss) | Path |
 |---|---|---|---|
 | ActiveMQ | STOMP, MQTT | 61614 (the `ws://` connector) | any |
-| Artemis | STOMP, MQTT, AMQP | 61616 (any acceptor) | any |
 | Mosquitto | MQTT | set per listener | any |
 | EMQX | MQTT | 8083 / 8084 | `/mqtt` |
 | HiveMQ | MQTT | 8000 / 8884 (Cloud) | `/mqtt` |

@@ -204,7 +204,7 @@ docker run -d --name pub-it-mosquitto -p $MOSQUITTO_PORT:1883 -p $MOSQUITTO_TLS_
          chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd &&
          exec mosquitto -c /mosquitto/config/mosquitto.conf' >/dev/null
 
-# NATS: plain with users (password and NKEY), TLS after the greeting with a token, and TLS first
+# NATS: plain with users (password and NKEY) and JetStream, TLS after the greeting with a token, and TLS first
 # (handshake_first). The NKEY is the public key of the seed the tests use (32 bytes of 9s).
 nats_nkey=UD6ROJBYLKQMOW3E7N4M2YBPUHMZD7PL65VRHRMO24BOVSBV5H3BRDGR
 mkdir -p "$work/nats"
@@ -219,6 +219,7 @@ authorization {
   ]
 }
 websocket { port: 8080, no_tls: true }
+jetstream { store_dir: "/tmp/jetstream" }
 CONF
 cat > "$work/nats/tls.conf" <<CONF
 port: 4222

@@ -1,10 +1,12 @@
-//! NATS module for pub: `nats://`, and `natss://` / `nats+tls://` for TLS. Core NATS: publish and
-//! subscribe (JetStream isn't supported yet).
+//! NATS module for pub: `nats://`, and `natss://` / `nats+tls://` for TLS. Core NATS publish and
+//! subscribe, and JetStream ([`jetstream`]): acknowledged sends, pull consumers, browsing streams,
+//! durable consumers and listing streams.
 //!
 //! NATS clients also write `tls://host` for TLS; pub doesn't, since `tls://` would claim every
 //! TLS URL for NATS.
 
 pub mod codec;
+pub mod jetstream;
 pub mod mapping;
 pub mod nkeys;
 pub mod session;
@@ -106,6 +108,54 @@ const SETTINGS: &[Setting] = &[
         "unanswered PINGs before the connection is presumed dead",
     ),
     setting(
+        "jetstream",
+        SettingType::OneOf(&["auto", "on", "off"]),
+        Some("auto"),
+        "auto = send and recv use JetStream when a stream captures the subject; on = always (fail without one); off = core NATS only",
+    ),
+    setting(
+        "stream",
+        SettingType::Text,
+        None,
+        "the JetStream stream to use; default: the one capturing the subject",
+    ),
+    setting(
+        "deliver",
+        SettingType::OneOf(&["all", "new", "last", "last-per-subject"]),
+        None,
+        "where a JetStream consumer starts (default: recv new, browse all; a durable consumer only when pub creates it)",
+    ),
+    setting(
+        "start-sequence",
+        SettingType::Count,
+        None,
+        "start a JetStream consumer at this stream sequence",
+    ),
+    setting(
+        "start-time",
+        SettingType::Text,
+        None,
+        "start a JetStream consumer at this time: RFC 3339 (2026-11-29T10:00:00Z) or how long ago (1h)",
+    ),
+    setting(
+        "ack-wait",
+        SettingType::Duration,
+        Some("30s"),
+        "JetStream redelivers a message recv didn't acknowledge within this",
+    ),
+    setting(
+        "js-domain",
+        SettingType::Text,
+        None,
+        "JetStream domain (leaf nodes, hubs): uses $JS.<domain>.API",
+    ),
+    setting(
+        "js-api-prefix",
+        SettingType::Text,
+        None,
+        "JetStream API prefix for an imported account (default $JS.API)",
+    ),
+    setting(
         "tls-first",
         SettingType::Bool,
         Some("false"),
@@ -149,7 +199,7 @@ impl Module for NatsModule {
     }
 
     fn description(&self) -> &'static str {
-        "NATS (core publish and subscribe)"
+        "NATS (core and JetStream)"
     }
 
     fn schemes(&self) -> &'static [SchemeInfo] {
@@ -157,7 +207,14 @@ impl Module for NatsModule {
     }
 
     fn verbs(&self) -> &'static [Verb] {
-        &[Verb::Send, Verb::Receive, Verb::Ping]
+        &[
+            Verb::Send,
+            Verb::Receive,
+            Verb::Browse,
+            Verb::Unsubscribe,
+            Verb::Destinations,
+            Verb::Ping,
+        ]
     }
 
     fn settings(&self) -> &'static [Setting] {
@@ -179,12 +236,21 @@ impl Module for NatsModule {
         Ok(())
     }
 
-    /// Subjects aren't paths: `nats://host/orders.new` is the subject `orders.new`.
+    /// Subjects aren't paths: `nats://host/orders.new` is the subject `orders.new`. With a
+    /// `stream` and no subject, a JetStream verb reads the whole stream.
     fn destination_name(&self, ep: &Endpoint) -> Option<String> {
         match ep.path.strip_prefix('/').unwrap_or(&ep.path) {
-            "" => ep.prop("destination").map(str::to_string),
+            "" => ep
+                .prop("destination")
+                .map(str::to_string)
+                .or_else(|| ep.prop("stream").map(|_| String::new())),
             subject => Some(subject.to_string()),
         }
+    }
+
+    /// `--durable NAME` is a JetStream durable consumer.
+    fn durable_subscriptions(&self) -> bool {
+        true
     }
 
     fn message_fields(&self) -> &'static [Field] {
