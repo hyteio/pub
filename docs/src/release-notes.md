@@ -33,6 +33,10 @@ Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releas
 - A new message field, `key` (`-H 'key: …'`), kept in captured and replayed messages: Kafka's record
   key. Other protocols can't carry it.
 - TLS can start partway through a connection, as NATS needs; all the TLS settings apply.
+- TLS key exchange now prefers secp384r1 over X25519, following rustls's new default. To keep the
+  old order, set `tls-groups = X25519,secp256r1,secp384r1`.
+- Updated dependencies, including rustls 0.23.49 and `serde_json` 1.0.157, for RUSTSEC-2026-0649,
+  -0650 and -0659 (in features pub doesn't use).
 
 ## 1.0.4
 

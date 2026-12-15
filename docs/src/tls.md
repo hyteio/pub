@@ -47,7 +47,7 @@ a strict default can be relaxed for one broker:
 | `tls-min-version` | `--tlsv1.2`, `--tlsv1.3` | `1.3` (lowered to match when only `tls-max-version` is set) |
 | `tls-max-version` | `--tls-max` | `1.3` |
 | `tls-cipher-suites` (in order) | `--ciphers` | the library's |
-| `tls-groups` (key exchange, in order) | `--curves` | the library's (X25519, secp256r1, secp384r1) |
+| `tls-groups` (key exchange, in order) | `--curves` | the library's (secp384r1, X25519, secp256r1) |
 
 `pub config settings` lists the supported names; `-v` shows the negotiated version, suite and group.
 With TLS 1.2, `tls-groups` also limits which ECDSA certificate curves are accepted, so keep the

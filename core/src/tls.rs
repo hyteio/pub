@@ -284,9 +284,16 @@ pub fn parse_groups(list: &str) -> std::result::Result<Vec<&'static dyn Supporte
     Ok(out)
 }
 
+/// rustls's ring provider. rustls deprecates it only because ring has no post-quantum key exchange;
+/// pub stays on it by choice (no AWS libraries).
+#[allow(deprecated)]
+fn ring_provider() -> CryptoProvider {
+    crypto::ring::default_provider()
+}
+
 /// The ring provider, narrowed to the configured cipher suites and groups.
 fn provider_for(opts: &TlsOptions) -> Arc<CryptoProvider> {
-    let mut p = crypto::ring::default_provider();
+    let mut p = ring_provider();
     if let Some(suites) = &opts.cipher_suites {
         p.cipher_suites = suites.clone();
     }
@@ -978,7 +985,7 @@ mod tests {
         let ca_path = dir.join("ca.pem");
         std::fs::write(&ca_path, ca.cert.pem()).unwrap();
 
-        let mut provider = crypto::ring::default_provider();
+        let mut provider = ring_provider();
         if let Some(g) = groups {
             provider.kx_groups = g;
         }
@@ -1017,16 +1024,15 @@ mod tests {
         let cert = p.signed_by(&key, &ca.issuer).unwrap();
         let ca_path = dir.join("ca.pem");
         std::fs::write(&ca_path, ca.cert.pem()).unwrap();
-        let cfg =
-            rustls::ServerConfig::builder_with_provider(Arc::new(crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_no_client_auth()
-                .with_single_cert(
-                    vec![cert.der().clone()],
-                    PrivateKeyDer::Pkcs8(key.serialize_der().into()),
-                )
-                .unwrap();
+        let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(ring_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.der().clone()],
+                PrivateKeyDer::Pkcs8(key.serialize_der().into()),
+            )
+            .unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
