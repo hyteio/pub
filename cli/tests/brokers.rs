@@ -1301,6 +1301,8 @@ fn mqtt_durable_and_unsubscribe() {
             );
             // Unsubscribed: what is sent next isn't kept for the name.
             ok(&["unsubscribe", &topic, "--durable", &session, "-O", &ver]);
+            // ActiveMQ accepts the clean connect before it has dropped the subscription.
+            thread::sleep(Duration::from_secs(1));
             ok(&["send", &topic, "-O", &ver, "-d", "m3"]);
             assert_eq!(
                 recv(&["-m", "1s"]).status.code(),
