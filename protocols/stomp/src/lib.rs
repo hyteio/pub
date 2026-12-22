@@ -103,6 +103,7 @@ impl Module for StompModule {
             Verb::Unsubscribe,
             Verb::Move,
             Verb::Ping,
+            Verb::Connections,
         ]
     }
 

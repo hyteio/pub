@@ -14,6 +14,8 @@ pub mod limits;
 pub mod message;
 pub mod module;
 pub mod payload;
+#[cfg(unix)]
+pub mod pool;
 pub mod process;
 pub mod secrets;
 pub mod settings;

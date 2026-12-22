@@ -10,6 +10,8 @@ const TRUNCATE_AT: usize = 2048;
 #[derive(Debug, Clone, Default)]
 pub struct Trace {
     pub level: u8,
+    /// Drop warnings too.
+    quiet: bool,
     redact: Vec<String>,
 }
 
@@ -17,7 +19,16 @@ impl Trace {
     pub fn new(level: u8) -> Self {
         Trace {
             level,
+            quiet: false,
             redact: Vec::new(),
+        }
+    }
+
+    /// No output at all, not even warnings: for all but one of many like connections.
+    pub fn silent() -> Self {
+        Trace {
+            quiet: true,
+            ..Trace::default()
         }
     }
 
@@ -41,7 +52,9 @@ impl Trace {
 
     /// Something the user should know even without `-v`.
     pub fn warn(&self, msg: impl Display) {
-        eprintln!("pub: warning: {}", self.redact_text(msg.to_string()));
+        if !self.quiet {
+            eprintln!("pub: warning: {}", self.redact_text(msg.to_string()));
+        }
     }
 
     /// Extra detail shown only at `-vv`; the message is built lazily.

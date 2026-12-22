@@ -505,6 +505,28 @@ impl Session for NatsSession {
         )
     }
 
+    fn stay(&mut self, timeout: Option<Duration>) -> Result<()> {
+        let deadline = timeout.map(|t| Instant::now() + t);
+        loop {
+            let ping_at = self.ping_every.map(|e| self.last_sent + e);
+            let wake = [deadline, ping_at].into_iter().flatten().min();
+            match self.next_frame(wake)? {
+                Some(Frame::Pong) => self.pings_out = 0,
+                Some(Frame::Err(e)) => return Err(server_error(&e)),
+                Some(_) => {}
+                None => {
+                    let now = Instant::now();
+                    if deadline.is_some_and(|d| now >= d) {
+                        return Ok(());
+                    }
+                    if ping_at.is_some_and(|t| now >= t) {
+                        self.ping_or_fail()?;
+                    }
+                }
+            }
+        }
+    }
+
     fn close(&mut self) -> Result<()> {
         // NATS has no goodbye: flush what's pending, then close the socket.
         self.conn.shutdown();

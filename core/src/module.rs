@@ -38,6 +38,8 @@ pub enum Verb {
     /// List, create and delete destinations.
     Destinations,
     Ping,
+    /// Hold many connections open at once.
+    Connections,
 }
 
 impl Verb {
@@ -49,6 +51,7 @@ impl Verb {
         Verb::Move,
         Verb::Destinations,
         Verb::Ping,
+        Verb::Connections,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,6 +63,7 @@ impl Verb {
             Verb::Move => "move",
             Verb::Destinations => "dest",
             Verb::Ping => "ping",
+            Verb::Connections => "conns",
         }
     }
 }
@@ -475,6 +479,12 @@ pub trait Session {
         _moved: &mut dyn FnMut(Message) -> Result<()>,
     ) -> Result<usize> {
         Err(unsupported(Verb::Move))
+    }
+
+    /// Stay connected without a subscription until `timeout` (`None` = until the connection
+    /// fails), keeping up the protocol's heartbeats. Messages that arrive anyway are dropped.
+    fn stay(&mut self, _timeout: Option<Duration>) -> Result<()> {
+        Err(unsupported(Verb::Connections))
     }
 
     fn close(&mut self) -> Result<()> {

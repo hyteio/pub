@@ -473,6 +473,7 @@ impl Module for OpenWireModule {
             Verb::Move,
             Verb::Destinations,
             Verb::Ping,
+            Verb::Connections,
         ]
     }
 

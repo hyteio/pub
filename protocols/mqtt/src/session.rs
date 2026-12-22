@@ -901,6 +901,12 @@ impl Session for MqttSession {
         Ok(())
     }
 
+    fn stay(&mut self, timeout: Option<Duration>) -> Result<()> {
+        let deadline = timeout.map(|t| Instant::now() + t);
+        while self.recv_until(deadline)?.is_some() {}
+        Ok(())
+    }
+
     fn close(&mut self) -> Result<()> {
         if self.closed {
             return Ok(());
