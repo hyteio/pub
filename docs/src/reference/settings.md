@@ -201,7 +201,8 @@ Destination options, passed through to the broker:
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `vhost` | string | `/` | the virtual host |
+| `vhost` | string | `/` | the virtual host, unless the URL path names it (see url-format) |
+| `url-format` | choice | `default` | how the URL path reads: default = /vhost and a destination (/queue/NAME, ...), both optional; legacy = the destination alone, as before 1.2; strict = RabbitMQ's URI spec, the vhost alone |
 | `heartbeat` | duration | `60s` | heartbeat interval asked for (the smaller of ours and the broker's); 0 = the broker's |
 | `confirms` | bool | `true` | publisher confirms: each send waits for the broker to take the message |
 | `mandatory` | bool | – | a message nothing can route is an error (default: for queues yes, for exchanges no) |
@@ -211,6 +212,24 @@ Destination options, passed through to the broker:
 | `exchange-type` | choice | `topic` | the type of exchange `pub dest create .../exchange/NAME` declares |
 | `queue-type` | choice | – | x-queue-type for queues pub declares (dest create, durable subscriptions) |
 | `connection-name` | string | – | a name for the connection in RabbitMQ's management UI |
+| `verify` | choice | `verify_peer` | accepted from RabbitMQ URIs: verify_peer is what pub does; verify_none is refused (use insecure) |
+
+Other names accepted for pub settings:
+
+| Name | Sets | Value |
+|---|---|---|
+| `connection_timeout` | `connect-timeout` | milliseconds |
+| `auth_mechanism` | `sasl-mechanisms` | as is |
+| `cacertfile` | `ca-file` | as is |
+| `certfile` | `cert` | as is |
+| `keyfile` | `key` | as is |
+| `server_name_indication` | `server-name` | as is |
+
+Accepted for compatibility, with no effect in pub:
+
+| Setting | Why |
+|---|---|
+| `channel_max` | pub uses one channel |
 
 ## nats module
 

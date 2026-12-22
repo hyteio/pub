@@ -1,6 +1,6 @@
 //! A small in-process AMQP 0-9-1 broker for tests (feature `mock`).
 //!
-//! PLAIN / ANONYMOUS login (credentials optional), vhost `/` only, 16 KiB
+//! PLAIN / ANONYMOUS login (credentials optional), vhost `/` (and any configured; they share queues), 16 KiB
 //! frames (so bodies split), one channel; the default exchange, `amq.topic`
 //! and declared exchanges (direct, fanout, topic matching with `*` and `#`);
 //! queues with declare / bind / delete / passive checks; publisher confirms
@@ -26,6 +26,8 @@ type Publishing = (BasicPublish, Option<(BasicProperties, u64)>, Vec<u8>);
 #[derive(Debug, Clone, Default)]
 pub struct MockConfig {
     pub credentials: Option<(String, String)>,
+    /// Vhosts besides `/`.
+    pub vhosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -227,7 +229,7 @@ fn serve(tcp: TcpStream, state: &Mutex<State>, cfg: &MockConfig) -> pub_core::Re
     else {
         return Ok(());
     };
-    if open.virtual_host != "/" {
+    if open.virtual_host != "/" && !cfg.vhosts.contains(&open.virtual_host) {
         conn.send(&ch0(Method::ConnectionClose(ConnectionClose {
             reply_code: 530,
             reply_text: format!("NOT_ALLOWED - vhost {} not found", open.virtual_host),

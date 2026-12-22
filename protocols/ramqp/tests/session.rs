@@ -50,6 +50,7 @@ fn bodies(
 fn login_vhost_and_info() {
     let broker = MockBroker::start(MockConfig {
         credentials: Some(("app".into(), "s3cret".into())),
+        ..Default::default()
     });
     let url = broker.url("");
     let mut s = connect(&url.replace("ramqp://", "ramqp://app:s3cret@")).unwrap();

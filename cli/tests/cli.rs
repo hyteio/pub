@@ -1903,6 +1903,106 @@ fn amqp_send_receive_browse() {
 }
 
 #[test]
+fn ramqp_url_formats() {
+    use pub_ramqp::mock::{MockBroker as RabbitBroker, MockConfig};
+    let home = tempfile::tempdir().unwrap();
+    let broker = RabbitBroker::start(MockConfig {
+        vhosts: vec!["v1".into(), "prod/eu".into(), "orders".into()],
+        ..Default::default()
+    });
+    let base = broker.url("");
+    let vhost = |args: &[&str]| {
+        let out = ok(&run(home.path(), args, None));
+        out.lines()
+            .find_map(|l| l.trim_start().strip_prefix("vhost"))
+            .unwrap_or_else(|| panic!("no vhost in {out}"))
+            .trim_start_matches([':', ' '])
+            .to_string()
+    };
+    // The new default: a vhost, then the destination.
+    assert_eq!(vhost(&["ping", &base]), "/");
+    assert_eq!(vhost(&["ping", &format!("{base}/prod%2Feu")]), "prod/eu");
+    let q = format!("{base}/v1/queue/orders");
+    ok(&run(home.path(), &["dest", "create", &q], None));
+    ok(&run(home.path(), &["send", &q, "-d", "one"], None));
+    assert_eq!(ok(&run(home.path(), &["recv", &q], None)), "one");
+    // A bare name was a queue before 1.2: refused before connecting, with the fix.
+    let old = format!("{base}/orders");
+    let o = run(home.path(), &["send", &old, "-d", "x"], None);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(
+        stderr(&o).contains("/queue/orders") && stderr(&o).contains("url-format = legacy"),
+        "{}",
+        stderr(&o)
+    );
+    // The setting works on the command line, in the query and in a file.
+    let legacy = ["-O", "url-format=legacy"];
+    ok(&run(
+        home.path(),
+        &[&["send", &old, "-d", "two"], &legacy[..]].concat(),
+        None,
+    ));
+    let query = format!("{old}?url-format=legacy");
+    assert_eq!(ok(&run(home.path(), &["recv", &query], None)), "two");
+    let strict = ["-O", "url-format=strict"];
+    ok(&run(
+        home.path(),
+        &[
+            &["send", &old, "--dest", "/queue/orders", "-d", "three"],
+            &strict[..],
+        ]
+        .concat(),
+        None,
+    ));
+    assert_eq!(vhost(&[&["ping", &old], &strict[..]].concat()), "orders");
+    let o = run(
+        home.path(),
+        &[&["send", &q, "-d", "x"], &strict[..]].concat(),
+        None,
+    );
+    assert_eq!(o.status.code(), Some(2));
+    assert!(stderr(&o).contains("--dest"), "{}", stderr(&o));
+    fs::write(
+        home.path().join("config"),
+        "[module \"ramqp\"]\n\turl-format = legacy\n",
+    )
+    .unwrap();
+    assert_eq!(ok(&run(home.path(), &["recv", &old], None)), "three");
+    // An alias overrides it; what follows an alias is the destination.
+    ok(&run(
+        home.path(),
+        &[
+            "alias",
+            "add",
+            "rabbit",
+            &format!("{base}/v1"),
+            "--set",
+            "url-format=default",
+        ],
+        None,
+    ));
+    ok(&run(
+        home.path(),
+        &["send", "rabbit/orders", "-d", "four"],
+        None,
+    ));
+    assert_eq!(
+        ok(&run(home.path(), &["recv", "rabbit/queue/orders"], None)),
+        "four"
+    );
+    assert_eq!(vhost(&["alias", "resolve", "rabbit/queue/orders"]), "v1");
+    // RabbitMQ's own query parameters.
+    let uri = format!("{base}/%2f?connection_timeout=2000&heartbeat=5&channel_max=9");
+    ok(&run(home.path(), &["ping", &uri], None));
+    let o = run(
+        home.path(),
+        &["ping", &format!("{base}?verify=verify_none")],
+        None,
+    );
+    assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
+}
+
+#[test]
 fn ramqp_send_receive_move() {
     use pub_ramqp::mock::{MockBroker as RabbitBroker, MockConfig};
     let home = tempfile::tempdir().unwrap();

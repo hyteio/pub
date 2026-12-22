@@ -265,6 +265,13 @@ pub trait Module: Send + Sync {
         Ok(())
     }
 
+    /// Read the parts of the URL whose meaning depends on settings, once all of them are known
+    /// (command line included) and before connecting: RabbitMQ's `url-format` decides whether a
+    /// path names a vhost. See [`Registry::read_url`].
+    fn read_url(&self, _ep: &mut Endpoint) -> Result<()> {
+        Ok(())
+    }
+
     /// Settings this module reads, beyond pub-core's own
     /// ([`crate::settings::CORE_SETTINGS`]). Used for validation and `pub config settings`.
     fn settings(&self) -> &'static [Setting] {
@@ -276,6 +283,12 @@ pub trait Module: Send + Sync {
     /// this (MQTT drops the leading `/` and keeps a `#` wildcard from the fragment).
     fn destination_name(&self, ep: &Endpoint) -> Option<String> {
         ep.destination()
+    }
+
+    /// What to say when a command needs a destination and the endpoint names none; `None` for
+    /// the usual advice.
+    fn no_destination_hint(&self, _ep: &Endpoint) -> Option<String> {
+        None
     }
 
     /// Other names this module accepts for pub's settings, e.g. Java URI options
@@ -604,6 +617,15 @@ impl Registry {
             m.prepare_endpoint(&mut ep)?;
         }
         Ok(ep)
+    }
+
+    /// Let the endpoint's module read its URL with the final settings. Call after overrides and
+    /// [`normalize_settings`](Self::normalize_settings).
+    pub fn read_url(&self, ep: &mut Endpoint) -> Result<()> {
+        match self.lookup(&ep.scheme) {
+            Ok((m, _)) => m.read_url(ep),
+            Err(_) => Ok(()),
+        }
     }
 
     pub fn module_named(&self, name: &str) -> Option<&dyn Module> {

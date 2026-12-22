@@ -2190,6 +2190,69 @@ fn ramqp_on_rabbitmq() {
     assert_eq!(code(&["ping", &format!("{url}?vhost=nope")]), Some(67));
 }
 
+/// The vhost in the path, in each `url-format`; a vhost with a slash, and a queue of the same name
+/// in two vhosts, so a message in the wrong one shows.
+#[test]
+#[ignore]
+fn ramqp_url_formats_on_rabbitmq() {
+    let url = env("PUB_IT_RABBITMQ_RAMQP");
+    let vhost = format!("{}/eu", unique("vh"));
+    let ctl = |args: &[&str]| {
+        let o = Command::new("docker")
+            .args(["exec", &env("PUB_IT_RABBITMQ_CONTAINER"), "rabbitmqctl"])
+            .args(args)
+            .output()
+            .expect("docker");
+        assert!(o.status.success(), "rabbitmqctl {args:?}: {}", stderr(&o));
+    };
+    ctl(&["add_vhost", &vhost]);
+    ctl(&["set_permissions", "-p", &vhost, "guest", ".*", ".*", ".*"]);
+    let encoded = vhost.replace('/', "%2F");
+    let q = unique("rq-url");
+    let (default, other) = (
+        format!("{url}/queue/{q}"),
+        format!("{url}/{encoded}/queue/{q}"),
+    );
+    for (target, body) in [(&default, "in /"), (&other, "in eu")] {
+        ok(&["dest", "create", target]);
+        ok(&["send", target, "-d", body]);
+    }
+    assert_eq!(ok(&["recv", &format!("{url}/%2F/queue/{q}")]), "in /");
+    assert_eq!(ok(&["recv", &other]), "in eu");
+
+    // The same queues in the other formats.
+    let legacy = format!("{url}/{q}?url-format=legacy");
+    ok(&["send", &legacy, "-d", "legacy"]);
+    assert_eq!(ok(&["recv", &default]), "legacy");
+    let strict = format!("{url}/{encoded}?url-format=strict");
+    let dest = format!("/queue/{q}");
+    ok(&["send", &strict, "--dest", &dest, "-d", "strict"]);
+    assert_eq!(ok(&["recv", &other]), "strict");
+    // RabbitMQ has no vhost with an empty name, which is what the spec makes of a bare slash.
+    assert_eq!(
+        code(&["ping", &format!("{url}/?url-format=strict")]),
+        Some(67)
+    );
+    assert_eq!(code(&["ping", &format!("{url}/nope")]), Some(67));
+
+    // An exchange with a slash in its name.
+    let ex = format!("{url}/{encoded}/exchange/{}%2Fev", unique("ex"));
+    ok(&["dest", "create", &ex]);
+    let sub = unique("rq-ex");
+    let keyed = format!("{ex}/o.%23");
+    assert_eq!(
+        code(&["recv", &keyed, "--durable", &sub, "-m", "1s"]),
+        Some(28)
+    );
+    ok(&["send", &format!("{ex}/o.new"), "-d", "event"]);
+    assert_eq!(
+        ok(&["recv", &keyed, "--durable", &sub, "-m", "5s"]),
+        "event"
+    );
+    ctl(&["delete_vhost", &vhost]);
+    ok(&["dest", "delete", &default]);
+}
+
 #[test]
 #[ignore]
 fn ramqp_and_amqp_1_0_on_the_same_rabbitmq() {
