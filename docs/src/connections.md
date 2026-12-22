@@ -59,7 +59,8 @@ A fixed `client-id` is refused, because no two connections can share one.
 
 `pub conns` exits with 0 if every connection was made and none was dropped. Otherwise the
 [exit code](reference/exit-codes.md) is the one for the most common reason. A mistake in the command
-or its settings stops the run at the first connection. `-v` shows the first connection only.
+or its settings stops the run at the first connection. `-v` shows the first connection only,
+and says when the hold begins.
 
 ## Limits to know about
 

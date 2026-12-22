@@ -327,6 +327,7 @@ impl Test<'_> {
             let tried = self.tally.tried.load(SeqCst);
             if up.is_none() && tried >= count {
                 up = Some(Instant::now());
+                Trace::new(self.verbose).info(self.progress(count, true));
             }
             if interrupted
                 || pool.finished()

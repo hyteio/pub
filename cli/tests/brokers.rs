@@ -3395,22 +3395,36 @@ fn conns_on_every_broker() {
                 let extra: Vec<&str> = extra.iter().map(String::as_str).collect();
                 let target = format!("{url}{dest}");
                 let args = [
-                    &["conns", &target, "-c", "200", "--subscribe", "--json"],
+                    &["conns", &target, "-c", "200", "--subscribe", "--json", "-v"],
                     &extra[..],
                 ];
-                let args = [&args.concat()[..], &["--hold", "8s"]].concat();
+                let args = [&args.concat()[..], &["--hold", "12s"]].concat();
                 let home = tempfile::tempdir().unwrap();
-                let child = Command::new(env!("CARGO_BIN_EXE_pub"))
+                let mut child = Command::new(env!("CARGO_BIN_EXE_pub"))
                     .args(&args)
                     .env("PUB_HOME", home.path())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped())
                     .spawn()
                     .unwrap();
-                thread::sleep(Duration::from_secs(5));
+                // -v says when all are connected; then give the last ones time to subscribe.
+                let mut log = BufReader::new(child.stderr.take().unwrap());
+                let (mut line, mut seen) = (String::new(), String::new());
+                while !line.contains("; holding") {
+                    line.clear();
+                    assert!(log.read_line(&mut line).unwrap() > 0, "{target}: {seen}");
+                    seen += &line;
+                }
+                let rest = thread::spawn(move || {
+                    let mut s = String::new();
+                    log.read_to_string(&mut s).unwrap();
+                    s
+                });
+                thread::sleep(Duration::from_secs(4));
                 ok(&[&["send", &target, "-d", "x", "-n", "3"], &extra[..]].concat());
                 let out = child.wait_with_output().unwrap();
-                assert!(out.status.success(), "{target}: {}", stderr(&out));
+                let rest = rest.join().unwrap();
+                assert!(out.status.success(), "{target}: {rest}");
                 let r: Json = serde_json::from_slice(&out.stdout).unwrap();
                 assert_eq!(r["connected"], 200, "{target}");
                 assert_eq!(r["messages"], 600, "{target}: {r:#}");
