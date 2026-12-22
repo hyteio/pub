@@ -22,8 +22,11 @@ fn run_env(home: &Path, args: &[&str], stdin: Option<&[u8]>, env: &[(&str, &str)
         .spawn()
         .unwrap();
     let mut pipe = child.stdin.take().unwrap();
-    if let Some(data) = stdin {
-        pipe.write_all(data).unwrap();
+    if let Some(data) = stdin
+        && let Err(e) = pipe.write_all(data)
+    {
+        // pub may refuse its arguments and exit before reading any of it.
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
     }
     drop(pipe);
     child.wait_with_output().unwrap()

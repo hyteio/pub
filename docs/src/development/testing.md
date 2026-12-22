@@ -64,10 +64,10 @@ cargo llvm-cov report --html --ignore-filename-regex '(mock\.rs|/tests/|tests\.r
 | Job | Does |
 |---|---|
 | lint | rustfmt, and clippy with warnings as errors |
-| test | the tests on Linux and macOS |
+| test, test-macos | the tests on Linux and macOS |
 | features | `pub` with no modules, then each module and format alone, warnings as errors |
 | deny | `cargo deny check`: RustSec advisories, licenses, the ban on aws-lc and OpenSSL |
-| interop | the real-broker suite in Docker |
+| interop | the real-broker suite in Docker, once the Linux tests pass |
 | docs | regenerates the reference pages, checks they're committed, and builds this book |
 
 The weekly run catches new advisories even when the code hasn't changed. Run the workflow by hand
@@ -75,20 +75,23 @@ with *azure_servicebus* ticked to include the Service Bus emulator.
 
 ## Releases
 
-Before tagging, add the version to the [release notes](../release-notes.md).
+Before tagging, set the version in `Cargo.toml` and add it to the
+[release notes](../release-notes.md) as `## X.Y.Z`.
 `.github/workflows/release.yml` runs when a version tag is pushed:
 
 ```bash
 git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
 ```
 
-1. It checks the tag matches the workspace version in `Cargo.toml`, and runs the tests.
+1. It checks the tag matches the workspace version in `Cargo.toml` and the version has release
+   notes, and runs the tests.
 2. It builds `pub` with the `dist` profile (link-time optimisation, stripped) for Linux x86_64 and
    arm64 (statically linked with musl, so it runs on any distribution) and for macOS Intel and Apple
    Silicon, and signs build provenance for each archive and binary
    ([`gh attestation verify`](../installation.md#verifying-a-download)).
 3. It creates the GitHub release, with a `pub-<tag>-<target>.tar.gz` per platform (the binary,
-   `LICENSE` and `README.md`), its SHA-256 checksum, and notes generated from the commits.
+   `LICENSE` and `README.md`), its SHA-256 checksum, and the version's release notes
+   (`.github/scripts/release-notes.sh`).
 4. It builds this release's documentation from the tag and publishes it with the release as
    `pub-docs-<tag>.tar.gz`, then republishes the site. Releases are immutable once published (a
    repository setting), so the docs bundle has to go out with the binaries; nothing can be added

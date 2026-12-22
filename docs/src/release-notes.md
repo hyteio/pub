@@ -3,7 +3,7 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
-## 1.2.0 (unreleased)
+## 1.2.0
 
 ### Changed: RabbitMQ URLs
 

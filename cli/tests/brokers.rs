@@ -2837,18 +2837,38 @@ fn kafka_topic(name: &str, partitions: u32) {
 
 /// Every record of a topic as Kafka's Java console consumer sees it:
 /// `Partition:N<TAB>headers<TAB>key<TAB>value` lines.
+///
+/// Reads as many as the broker says there are. The first consumer of a new broker waits for its
+/// offsets topic to be created, so stopping after a few quiet seconds can miss everything.
 fn kafka_consume(topic: &str) -> Vec<String> {
+    let container = env("PUB_IT_KAFKA_CONTAINER");
+    let offsets = docker(&[
+        "exec",
+        &container,
+        "/opt/kafka/bin/kafka-get-offsets.sh",
+        "--bootstrap-server",
+        "localhost:9096",
+        "--topic",
+        topic,
+    ]);
+    // TOPIC:PARTITION:END-OFFSET
+    let count: u64 = offsets
+        .lines()
+        .map(|l| l.rsplit(':').next().unwrap().parse::<u64>().expect(l))
+        .sum();
     let out = docker(&[
         "exec",
-        &env("PUB_IT_KAFKA_CONTAINER"),
+        &container,
         "/opt/kafka/bin/kafka-console-consumer.sh",
         "--bootstrap-server",
         "localhost:9096",
         "--topic",
         topic,
         "--from-beginning",
+        "--max-messages",
+        &count.to_string(),
         "--timeout-ms",
-        "6000",
+        "60000",
         "--formatter-property",
         "print.key=true",
         "--formatter-property",
