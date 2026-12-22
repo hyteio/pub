@@ -24,7 +24,7 @@ clap = { version = "4", features = ["derive"] }
 # Pure-Rust zlib for OpenWire compression (jms.useCompression).
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 percent-encoding = "2"
-quick-xml = "0.42"
+quick-xml = "0.43"
 # Pure-Rust zstd for Kafka record batches.
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde = "1"

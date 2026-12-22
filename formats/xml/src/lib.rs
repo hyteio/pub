@@ -434,20 +434,25 @@ impl XmlReader {
         )
     }
 
+    /// For quick-xml's own errors: what went wrong is in the source of the error, not its text.
+    fn parse_err(&self, e: impl std::error::Error + Send + Sync + 'static) -> anyhow::Error {
+        self.xml_err(format!("{:#}", anyhow::Error::new(e)))
+    }
+
     fn elem_from_start(&self, start: &BytesStart) -> Result<Elem> {
         let mut e = Elem {
             name: qname(start),
             ..Default::default()
         };
         for a in start.attributes() {
-            let a = a.map_err(|x| self.xml_err(x))?;
+            let a = a.map_err(|x| self.parse_err(x))?;
             let key = a.key.as_ref().to_string();
             if key == "xmlns" || key.starts_with("xmlns:") {
                 continue;
             }
             let value = a
                 .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                .map_err(|x| self.xml_err(x))?
+                .map_err(|x| self.parse_err(x))?
                 .into_owned();
             e.attrs.push((key, value));
         }
@@ -465,7 +470,7 @@ impl XmlReader {
                 .reader
                 .read_event_into(&mut self.buf)
                 .map(|e| e.into_owned());
-            let ev = read.map_err(|x| self.xml_err(x))?;
+            let ev = read.map_err(|x| self.parse_err(x))?;
             match ev {
                 Event::Start(s) => {
                     let child = self.elem_from_start(&s)?;
@@ -484,7 +489,7 @@ impl XmlReader {
                     e.text.push_str(&c.into_inner());
                 }
                 Event::GeneralRef(r) => {
-                    if let Some(c) = r.resolve_char_ref().map_err(|x| self.xml_err(x))? {
+                    if let Some(c) = r.resolve_char_ref().map_err(|x| self.parse_err(x))? {
                         e.text.push(c);
                     } else {
                         let name = r.xml10_content();
@@ -511,7 +516,7 @@ impl XmlReader {
                 .reader
                 .read_event_into(&mut self.buf)
                 .map(|e| e.into_owned());
-            let ev = read.map_err(|x| self.xml_err(x))?;
+            let ev = read.map_err(|x| self.parse_err(x))?;
             let empty = matches!(ev, Event::Empty(_));
             match ev {
                 Event::Start(s) | Event::Empty(s)

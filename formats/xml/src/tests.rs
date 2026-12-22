@@ -214,6 +214,18 @@ fn errors_say_which_message_and_why() {
     assert!(chain(r#"<message><body><b/></body></message>"#).contains("holds text"));
     assert!(chain("<messages><message>").contains("unclosed"));
     assert!(chain("<orders/>").contains("expected <messages> or <message>"));
+    // The parser's reason, not only "ill-formed XML".
+    for (bad, why) in [
+        ("<message><body></message>", "body"),
+        (
+            r#"<message><body type="a" type="b"/></message>"#,
+            "duplicate",
+        ),
+        ("<message><body>&#0;</body></message>", "character"),
+    ] {
+        let e = chain(bad);
+        assert!(e.to_lowercase().contains(why), "{e}");
+    }
 }
 
 #[test]
