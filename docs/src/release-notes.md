@@ -3,12 +3,6 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
-## Unreleased
-
-- **`pub conns`** opens many connections at once (10,000 and more), holds them, optionally subscribed,
-  and reports connect times, failures and drops, as text or JSON. For every protocol but Kafka. See
-  [Many connections](connections.md).
-
 ## 1.2.0
 
 ### Changed: RabbitMQ URLs
@@ -45,6 +39,12 @@ names. See [RabbitMQ URLs](protocols/ramqp.md#urls).
   Java's producer; `acks`, gzip and zstd, and SASL PLAIN and SCRAM logins. Reading takes no
   consumer group (nothing is committed) and starts where `offset` says: `earliest`, `latest`, an
   offset, or the last N records. See [Apache Kafka](protocols/kafka.md).
+
+### New command
+
+- **`pub conns`** opens many connections at once (10,000 and more), holds them, optionally subscribed,
+  and reports connect times, failures and drops, as text or JSON. For every protocol but Kafka. See
+  [Many connections](connections.md).
 
 ### Everything else
 
