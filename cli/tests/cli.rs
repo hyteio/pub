@@ -2703,3 +2703,219 @@ fn websockets() {
         stderr(&o)
     );
 }
+
+/// Run `pub conns ... --json` and return its report, whatever the exit code.
+fn conns(home: &Path, args: &[&str]) -> (serde_json::Value, Output) {
+    let args = [&["conns"], args, &["--json"]].concat();
+    let out = run(home, &args, None);
+    let report = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {out:?}, {}", stderr(&out)));
+    (report, out)
+}
+
+/// Every protocol keeps 100 connections open, with heartbeats where it has them.
+#[test]
+fn conns_hold_on_every_protocol() {
+    // The mock brokers' side of 700 connections is in this process.
+    let _ = pub_core::process::allow_open_files(4096);
+    let home = tempfile::tempdir().unwrap();
+    let stomp = MockBroker::start_with(pub_stomp::mock::MockConfig {
+        heart_beat: Some((0, 100)),
+        ..Default::default()
+    });
+    let mqtt = pub_mqtt::mock::MockBroker::start(Default::default());
+    let openwire = pub_openwire::mock::MockBroker::start(Default::default());
+    let amqp = pub_amqp::mock::MockBroker::start(Default::default());
+    let ramqp = pub_ramqp::mock::MockBroker::start(Default::default());
+    let nats = pub_nats::mock::MockServer::start(Default::default());
+    let ws = pub_core::ws::Bridge::start(nats.addr, Default::default());
+    let cases: [(String, &str); 7] = [
+        (stomp.url(""), "heart-beat=100ms"),
+        (mqtt.url(""), "keep-alive=1s"),
+        (openwire.url(""), "client-id=c-{i}"),
+        (amqp.url(""), "client-id=c-{i}"),
+        (ramqp.url(""), "heartbeat=1s"),
+        (nats.url(""), "ping-interval=100ms"),
+        (
+            format!("nats+ws://127.0.0.1:{}", ws.addr.port()),
+            "ping-interval=100ms",
+        ),
+    ];
+    std::thread::scope(|s| {
+        for (url, setting) in &cases {
+            let home = home.path();
+            s.spawn(move || {
+                let (r, out) = conns(home, &[url, "-c", "100", "--hold", "1200ms", "-O", setting]);
+                assert!(out.status.success(), "{url}: {r:#} {}", stderr(&out));
+                assert_eq!(r["connected"], 100, "{url}");
+                assert_eq!(r["dropped"], 0, "{url}");
+                assert_eq!(r["not_closed"], 0, "{url}");
+                assert!(r["held_ms"].as_f64().unwrap() >= 1200.0, "{url}");
+                assert!(r["connect_ms"]["p99"].as_f64().unwrap() > 0.0, "{url}");
+                assert!(r.get("messages").is_none(), "{url}");
+            });
+        }
+    });
+    assert!(stomp.heartbeats() >= 100, "{}", stomp.heartbeats());
+    assert!(mqtt.packets("PINGREQ").len() >= 100);
+    // Every connection had its own client ID.
+    let ids: std::collections::BTreeSet<_> = openwire
+        .commands("ConnectionInfo")
+        .iter()
+        .map(|c| match c {
+            pub_openwire::types::DataStructure::ConnectionInfo(i) => i.client_id.clone().unwrap(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(ids.len(), 100);
+    assert!(ids.contains("c-1") && ids.contains("c-100"));
+}
+
+#[test]
+fn conns_subscribe_and_count_messages() {
+    let home = tempfile::tempdir().unwrap();
+    let broker = MockBroker::start(None);
+    // A queue per connection, two of them with a message.
+    for n in ["2", "2", "5"] {
+        let q = broker.url(&format!("/queue/dev.{n}"));
+        ok(&run(home.path(), &["send", &q, "-d", "x"], None));
+    }
+    let q = broker.url("/queue/dev.{i}");
+    let args = [&*q, "-c", "10", "--hold", "500ms", "--subscribe"];
+    let (r, out) = conns(home.path(), &args);
+    assert!(out.status.success(), "{r:#}");
+    assert_eq!(r["messages"], 3);
+    assert_eq!(r["without_messages"], 8);
+    assert_eq!(broker.acks(), 3);
+
+    // The plain report; -v shows one connection only.
+    let args = ["conns", &q, "-c", "10", "--hold", "100ms", "--subscribe"];
+    let out = run(home.path(), &[&args[..], &["-v"]].concat(), None);
+    let text = ok(&out);
+    assert!(text.contains(" 10 of 10 connected in "), "{text}");
+    assert!(text.contains("(10 connections got none)"), "{text}");
+    assert_eq!(stderr(&out).matches("Trying ").count(), 1);
+
+    // A subscription needs a destination, and --dest a subscription.
+    let code = |args: &[&str]| run(home.path(), args, None).status.code();
+    assert_eq!(code(&["conns", &broker.url(""), "--subscribe"]), Some(2));
+    assert_eq!(code(&["conns", &q, "--dest", "/queue/a"]), Some(2));
+}
+
+#[test]
+fn conns_report_failures_and_drops() {
+    let home = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let url = format!("nats://127.0.0.1:{port}");
+    let (r, out) = conns(home.path(), &[&url, "-c", "50"]);
+    assert_eq!(out.status.code(), Some(7), "{r:#}");
+    assert_eq!((&r["connected"], &r["failed"]), (&0.into(), &50.into()));
+    assert_eq!(r["failures"].as_array().unwrap().len(), 1, "{r:#}");
+    assert_eq!(r["failures"][0]["exit_code"], 7);
+    assert!(stderr(&out).contains("50 failed and 0 dropped"));
+
+    // Refused logins: one reason, though every connection has its own user name.
+    let broker = MockBroker::start(Some(("app", "s3cret")));
+    let args = [&broker.url(""), "-c", "20", "-u", "dev-{i}:no"];
+    let (r, out) = conns(home.path(), &args);
+    assert_eq!(out.status.code(), Some(67), "{r:#}");
+    assert_eq!(r["failures"].as_array().unwrap().len(), 1, "{r:#}");
+
+    // A server that hangs up on every connection after a while.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("nats://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            std::thread::spawn(move || {
+                let mut s = s.unwrap();
+                s.write_all(
+                    b"INFO {\"server_id\":\"x\",\"version\":\"2.10.0\",\"max_payload\":1024}\r\n",
+                )
+                .unwrap();
+                let mut seen = Vec::new();
+                while !seen.windows(4).any(|w| w == b"PING") {
+                    let mut b = [0; 512];
+                    let n = std::io::Read::read(&mut s, &mut b).unwrap();
+                    assert!(n > 0);
+                    seen.extend_from_slice(&b[..n]);
+                }
+                s.write_all(b"PONG\r\n").unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            });
+        }
+    });
+    let started = std::time::Instant::now();
+    let (r, out) = conns(home.path(), &[&url, "-c", "20", "--hold", "20s"]);
+    assert_eq!(out.status.code(), Some(26), "{r:#}");
+    assert_eq!(r["connected"], 20);
+    assert_eq!(r["dropped"], 20);
+    assert_eq!(r["drops"].as_array().unwrap().len(), 1, "{r:#}");
+    // With none left there is nothing to hold.
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
+fn conns_mistakes_stop_the_run() {
+    let home = tempfile::tempdir().unwrap();
+    let broker = MockBroker::start(None);
+    let url = broker.url("");
+    let try_with = |args: &[&str]| {
+        let out = run(home.path(), &[&["conns"], args].concat(), None);
+        (out.status.code().unwrap(), stderr(&out))
+    };
+    let (code, e) = try_with(&[&url, "-O", "client-id=app"]);
+    assert_eq!(code, 2);
+    assert!(e.contains("client-id=app-{i}"), "{e}");
+    // One connection may have a fixed one.
+    let one = [&*url, "-c", "1", "-O", "client-id=app", "--hold", "10ms"];
+    assert_eq!(try_with(&one).0, 0);
+    assert_eq!(try_with(&["kafka://127.0.0.1/a"]).0, 1);
+    assert_eq!(try_with(&[&url, "--hold", "soon"]).0, 2);
+    assert_eq!(try_with(&[&url, "--rate", "0"]).0, 2);
+    assert_eq!(try_with(&[&url, "-c", "0"]).0, 2);
+    // Found only while connecting: said once, not once per connection.
+    let tls = format!("stomps://{}", broker.addr);
+    let (code, e) = try_with(&[&tls, "-O", "server-spiffe-id=spiffe://a/b"]);
+    assert_eq!(code, 2);
+    assert_eq!(e.lines().count(), 1, "{e}");
+}
+
+#[cfg(unix)]
+#[test]
+fn conns_ctrl_c_still_reports() {
+    let home = tempfile::tempdir().unwrap();
+    let broker = MockBroker::start(None);
+    let child = Command::new(env!("CARGO_BIN_EXE_pub"))
+        .args(["conns", &broker.url(""), "-c", "30", "--hold", "0"])
+        .arg("--json")
+        .env("PUB_HOME", home.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while broker.frames("CONNECT").len() < 30 {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let pid = child.id().to_string();
+    assert!(
+        Command::new("kill")
+            .args(["-INT", &pid])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let out = child.wait_with_output().unwrap();
+    let r: serde_json::Value = serde_json::from_str(&ok(&out)).unwrap();
+    assert_eq!(r["interrupted"], true);
+    assert_eq!(r["connected"], 30);
+    assert_eq!(r["not_closed"], 0);
+    // They said goodbye properly.
+    assert_eq!(broker.frames("DISCONNECT").len(), 30);
+}

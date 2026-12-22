@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+#[cfg(unix)]
+use clap::builder::TypedValueParser as _;
 use clap::{ArgAction, Args, Parser, Subcommand};
 
 const AFTER_HELP: &str = "\
@@ -106,6 +108,9 @@ pub enum Cmd {
     Dest(DestCmd),
     /// Connect, handshake and show server information
     Ping(PingArgs),
+    /// Open many connections at once, hold them, and report how it went
+    #[cfg(unix)]
+    Conns(ConnsArgs),
     /// Manage host aliases (~/.pub/config.d)
     #[command(subcommand)]
     Alias(AliasCmd),
@@ -479,6 +484,55 @@ pub struct UnsubscribeArgs {
 pub struct PingArgs {
     #[command(flatten)]
     pub conn: ConnArgs,
+}
+
+#[cfg(unix)]
+#[derive(Args)]
+#[command(after_help = "\
+`{i}` in the destination, the user name or a setting becomes the connection's
+number, from 1: pub conns mqtt://host/devices/{i} -O client-id=device-{i}
+
+Exits with 0 if every connection was made and none dropped. -v shows only the
+first connection.")]
+pub struct ConnsArgs {
+    #[command(flatten)]
+    pub conn: ConnArgs,
+
+    /// How many connections to open
+    #[arg(short = 'c', long, value_name = "N", default_value_t = 100,
+          value_parser = clap::value_parser!(u32).range(1..=1_000_000).map(|n| n as usize))]
+    pub connections: usize,
+
+    /// Open at most this many new connections per second [default: no limit]
+    #[arg(long, value_name = "N")]
+    pub rate: Option<f64>,
+
+    /// How long to keep them open once the last one is connected (0 = until Ctrl-C)
+    #[arg(long, value_name = "DURATION", default_value = "10s")]
+    pub hold: String,
+
+    /// Subscribe every connection to the destination, and count the messages it receives.
+    /// They are acknowledged and thrown away
+    #[arg(long)]
+    pub subscribe: bool,
+
+    /// Destination to subscribe to (overrides the URL path)
+    #[arg(long, value_name = "DEST", requires = "subscribe")]
+    pub dest: Option<String>,
+
+    /// Connections that may be connecting at the same time
+    #[arg(long, value_name = "N", default_value_t = 200,
+          value_parser = clap::value_parser!(u32).range(1..).map(|n| n as usize))]
+    pub connecting: usize,
+
+    /// Threads to share the connections between [default: 4, or fewer CPUs]
+    #[arg(long, value_name = "N",
+          value_parser = clap::value_parser!(u32).range(1..=1024).map(|n| n as usize))]
+    pub workers: Option<usize>,
+
+    /// Report in JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Subcommand)]

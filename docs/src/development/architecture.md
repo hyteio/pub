@@ -34,6 +34,24 @@ interop/             the real-broker test harness
 
 Errors carry an `ErrorKind`, which becomes the [exit code](../reference/exit-codes.md).
 
+## Many connections
+
+`pub conns` runs thousands of sessions on a few threads, with the same protocol modules as every other
+command. Sessions are ordinary blocking code, so `pub_core::pool` gives each one a small stack of its
+own (a coroutine, from `corosensei`) instead of a thread. Where a session would block on its socket,
+the hooks in `transport` park its stack, and the worker thread goes on with another session; epoll or
+kqueue (through `mio`) says which can continue. Outside the pool the same hooks are plain blocking
+calls, so the other commands work as before.
+
+What this asks of a protocol module:
+
+- all socket I/O goes through `Connection` (or `Stream`), never a socket of its own;
+- no `thread::sleep`, and no lock held across socket I/O: both would hold up every other session on
+  the same worker;
+- client and connection IDs made up by pub differ within one process.
+
+The pool's unsafe code is all in `core/src/pool.rs`.
+
 ## Principles
 
 - **Everything read is bounded**: frame sizes, bodies, headers, buffered frames, nesting depth,

@@ -1,5 +1,7 @@
 mod admin;
 mod cli;
+#[cfg(unix)]
+mod conns;
 mod diag;
 mod messaging;
 
@@ -52,6 +54,8 @@ fn main() {
         Cmd::Move(args) => messaging::move_messages(&registry, args),
         Cmd::Dest(cmd) => messaging::dest(&registry, cmd),
         Cmd::Ping(args) => messaging::ping(&registry, args),
+        #[cfg(unix)]
+        Cmd::Conns(args) => conns::conns(&registry, args),
         Cmd::Alias(cmd) => admin::alias(&registry, cmd),
         Cmd::Config(cmd) => admin::config(&registry, cmd),
         Cmd::Modules => admin::modules(&registry),

@@ -15,6 +15,7 @@
 - [Messages](messages.md)
 - [Message formats](formats.md)
 - [Replaying messages](replay.md)
+- [Many connections](connections.md)
 
 # Protocols
 

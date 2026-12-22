@@ -3,6 +3,12 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
+## Unreleased
+
+- **`pub conns`** opens many connections at once (10,000 and more), holds them, optionally subscribed,
+  and reports connect times, failures and drops, as text or JSON. For every protocol but Kafka. See
+  [Many connections](connections.md).
+
 ## 1.2.0
 
 ### Changed: RabbitMQ URLs
