@@ -104,6 +104,12 @@ pub struct Endpoint {
     pub servers: Vec<Server>,
     /// Percent-decoded path, e.g. `/queue/orders`. Empty when absent.
     pub path: String,
+    /// The URL's own path, not decoded (`/prod%2Feu/queue/orders`), for protocols where `%2F` and
+    /// `/` differ. Through an alias, the path of the alias's URL; what follows the alias name is
+    /// in `alias_path`. `path` is both together, decoded.
+    pub url_path: String,
+    /// What was typed after an alias name (`/queue/orders`), not decoded; else empty.
+    pub alias_path: String,
     /// Percent-decoded fragment, when the URL had a `#`. Some protocols use `#`
     /// in destinations (MQTT's multi-level wildcard); see `Module::destination_name`.
     pub fragment: Option<String>,
@@ -153,6 +159,8 @@ impl std::fmt::Debug for Endpoint {
             .field("port", &self.port)
             .field("servers", &self.servers)
             .field("path", &self.path)
+            .field("url_path", &self.url_path)
+            .field("alias_path", &self.alias_path)
             .field("fragment", &self.fragment)
             .field("username", &self.username)
             .field("password", &mask(&self.password))
@@ -188,6 +196,8 @@ impl Endpoint {
             bail_kind!(Usage, "empty target");
         }
 
+        // The alias URL's own path and the one typed after the alias.
+        let mut alias_paths = None;
         let (url, alias) = if target.contains("://") {
             (parse_target(target)?, None)
         } else {
@@ -221,6 +231,7 @@ impl Endpoint {
                     url.set_fragment(fragment);
                 }
                 if !path.is_empty() {
+                    alias_paths = Some((url.path().to_string(), path.to_string()));
                     let joined = format!("{}{}", url.path().trim_end_matches('/'), path);
                     url.set_path(&joined);
                 }
@@ -245,6 +256,10 @@ impl Endpoint {
         let mut ep = Self::from_url(&url)?;
         if !servers.is_empty() {
             ep.servers = servers;
+        }
+        if let Some((own, typed)) = alias_paths {
+            ep.url_path = own;
+            ep.alias_path = typed;
         }
         ep.files = FilePolicies::from_config(cfg)?;
         ep.target = redact_userinfo(target);
@@ -406,6 +421,8 @@ impl Endpoint {
             host,
             port: url.port(),
             path: if path == "/" { String::new() } else { path },
+            url_path: url.path().to_string(),
+            alias_path: String::new(),
             fragment: url.fragment().map(decode),
             explicit_username: username.clone(),
             explicit_password: password.clone(),
@@ -717,7 +734,8 @@ pub fn redact_userinfo(s: &str) -> String {
     format!("{}?{}{}", &out[..q], query.join("&"), &out[end..])
 }
 
-fn decode(s: &str) -> String {
+/// Percent-decode a URL component (invalid UTF-8 is replaced).
+pub fn decode(s: &str) -> String {
     percent_decode_str(s).decode_utf8_lossy().into_owned()
 }
 
@@ -854,6 +872,21 @@ mod tests {
         );
         assert_eq!(query_before_fragment("stomp://h/q"), "stomp://h/q");
         assert_eq!(query_before_fragment("prod/s/#?qos=1"), "prod/s/?qos=1#");
+    }
+
+    #[test]
+    fn undecoded_paths() {
+        let paths = |ep: &Endpoint| (ep.path.clone(), ep.url_path.clone(), ep.alias_path.clone());
+        let s = |a: &str, b: &str, c: &str| (a.to_string(), b.to_string(), c.to_string());
+        let ep = Endpoint::parse("stomp://h/a%2Fb/c").unwrap();
+        assert_eq!(paths(&ep), s("/a/b/c", "/a%2Fb/c", ""));
+        assert_eq!(Endpoint::parse("stomp://h").unwrap().url_path, "");
+        assert_eq!(Endpoint::parse("stomp://h/").unwrap().url_path, "/");
+        let c = cfg("[alias \"p\"]\n\turl = stomp://h/a%2Fb\n");
+        let ep = Endpoint::resolve("p", &c).unwrap();
+        assert_eq!(paths(&ep), s("/a/b", "/a%2Fb", ""));
+        let ep = Endpoint::resolve("p/x%2Fy?qos=1", &c).unwrap();
+        assert_eq!(paths(&ep), s("/a/b/x/y", "/a%2Fb", "/x%2Fy"));
     }
 
     #[test]

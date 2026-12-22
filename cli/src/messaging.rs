@@ -37,6 +37,7 @@ fn resolve(registry: &Registry, conn: &ConnArgs) -> Result<(Endpoint, bool)> {
     let mut issues = registry.normalize_settings(&mut ep);
     issues.extend(registry.check_endpoint(&ep));
     crate::diag::report(&issues, strict)?;
+    registry.read_url(&mut ep)?;
     // Settings may have changed (-O password-file=..., -u); work credentials out again.
     ep.apply_credentials()?;
     ep.prompt_password(pub_core::secrets::ask_password)?;
@@ -128,6 +129,9 @@ fn apply_overrides(ep: &mut Endpoint, conn: &ConnArgs) -> Result<()> {
 
 fn destination(module: &dyn Module, ep: &Endpoint, flag: &Option<String>) -> Result<String> {
     let dest = flag.clone().or_else(|| module.destination_name(ep)).ok_or_else(|| {
+        if let Some(hint) = module.no_destination_hint(ep) {
+            return err!(Usage, "no destination: {hint}");
+        }
         err!(Usage, "no destination: put it in the URL path (e.g. {}/queue/orders), use --dest, or set 'destination' on the alias", ep.target)
     })?;
     check_len("destination", &dest, MAX_DESTINATION)?;

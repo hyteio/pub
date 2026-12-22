@@ -154,6 +154,15 @@ pub fn alias(registry: &Registry, cmd: AliasCmd) -> Result<()> {
                 issues.extend(registry.check_endpoint(&ep));
                 crate::diag::report(&issues, true)
                     .map_err(|e| err!(Config, "{e:#} (use --force to add anyway)"))?;
+                // How the URL reads can depend on the configuration around it.
+                let mut ep = registry.resolve_endpoint(&url, &cfg)?;
+                for (k, v) in &pairs {
+                    ep.set_prop(k, v.as_str());
+                }
+                registry.normalize_settings(&mut ep);
+                registry
+                    .read_url(&mut ep)
+                    .map_err(|e| err!(Config, "{e:#} (use --force to add anyway)"))?;
             }
             let file = cfg.config_dir().join(format!("{name}.conf"));
             if !force && (file.exists() || cfg.has_section("alias", Some(&name))) {
@@ -225,6 +234,7 @@ pub fn alias(registry: &Registry, cmd: AliasCmd) -> Result<()> {
         AliasCmd::Resolve { target } => {
             let mut ep = registry.resolve_endpoint(&target, &cfg)?;
             let alias_issues = registry.normalize_settings(&mut ep);
+            registry.read_url(&mut ep)?;
             ep.apply_credentials()?;
             let module = registry.lookup(&ep.scheme).ok();
             let port = match (ep.port, module) {

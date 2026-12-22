@@ -1,27 +1,85 @@
 # RabbitMQ AMQP 0-9-1
 
-`ramqp://host[:5672]/destination`, `ramqps://host[:5671]` (TLS). "RabbitMQ AMQP 0.9.1": written
-from the 0-9-1 specification plus RabbitMQ's extensions, and tested against RabbitMQ 4.
+`ramqp://host[:5672][/vhost][/destination]`, `ramqps://host[:5671]` (TLS). "RabbitMQ AMQP 0.9.1":
+written from the 0-9-1 specification plus RabbitMQ's extensions, and tested against RabbitMQ 4.
 
 Commands: `send`, `recv`, `unsub`, `move`, `dest create` and `dest delete`, `ping`.
 
-## RabbitMQ connection strings
+## URLs
 
-RabbitMQ's own URIs (`amqp://user:pass@host:5672/vhost`, as client libraries and hosted services
-give them) mean AMQP 0-9-1, but in pub `amqp://` is [AMQP 1.0](amqp.md), a different protocol, and
-the path is the destination, not the vhost. Change the scheme to `ramqp://` (or `amqps://` to
-`ramqps://`) and move the vhost to the `vhost` setting:
+The path starts with the vhost, as in RabbitMQ's own URIs, and can go on to a destination. Both are
+optional:
 
-```text
-amqp://app:secret@rabbit.example:5672/orders-vhost          RabbitMQ URI
-ramqp://app:secret@rabbit.example:5672/queue/orders?vhost=orders-vhost   pub
+| URL | Vhost | Destination |
+|---|---|---|
+| `ramqp://host/orders-vhost` | `orders-vhost` | from `--dest` |
+| `ramqp://host/orders-vhost/queue/orders` | `orders-vhost` | queue `orders` |
+| `ramqp://host/orders-vhost/exchange/events/order.created` | `orders-vhost` | exchange `events`, key `order.created` |
+| `ramqp://host/prod%2Feu/topic/eu.%23` | `prod/eu` | `amq.topic`, key `eu.#` |
+| `ramqp://host/queue/orders` | `/` | queue `orders` |
+| `ramqp://host` | `/` | from `--dest` |
+
+- A single segment is always the vhost. A path that starts with `queue`, `exchange` or `topic` and a
+  name is a destination in the default vhost, so a vhost with one of those names needs the `vhost`
+  setting instead when a destination follows.
+- Write a `/` inside a vhost, queue or exchange name as `%2F`.
+- After an [alias](../targets.md#aliases), the path is the destination, whether or not the alias's
+  URL names a vhost: `rabbit/queue/orders`, or `rabbit/orders` for short.
+- The `vhost` setting works too (`ramqp://host/queue/orders?vhost=orders-vhost`). A vhost in the path
+  wins over one from a config file; `-O vhost=` wins over the path.
+
+### Other URL formats
+
+`url-format` changes how the path is read:
+
+| `url-format` | The path is |
+|---|---|
+| `default` | a vhost and a destination, as above |
+| `legacy` | the destination alone, as before pub 1.2: `ramqp://host/orders` is the queue `orders` |
+| `strict` | the vhost alone, exactly as in [RabbitMQ's URI specification](https://www.rabbitmq.com/docs/uri-spec); the destination comes from `--dest` or the `destination` setting |
+
+Set it for every RabbitMQ URL, for one alias, or for one command with `-O url-format=legacy`:
+
+```ini
+[module "ramqp"]
+	url-format = legacy
 ```
 
-An alias saves repeating it: `pub alias add rabbit ramqp://app@rabbit.example --set vhost=orders-vhost`.
+With `strict`, `ramqp://host/` names a vhost with an empty name, as the specification says, and
+RabbitMQ normally refuses it; leave the slash out for the default vhost.
+
+### RabbitMQ's URIs
+
+RabbitMQ's own URIs (`amqp://user:pass@host:5672/vhost`, as client libraries and hosted services
+give them) mean AMQP 0-9-1, but in pub `amqp://` is [AMQP 1.0](amqp.md), a different protocol. Change
+the scheme to `ramqp://` (or `amqps://` to `ramqps://`); the rest can stay:
+
+```text
+amqps://app:secret@rabbit.example/orders-vhost?heartbeat=30                RabbitMQ URI
+ramqps://app:secret@rabbit.example/orders-vhost/queue/orders?heartbeat=30  pub
+```
+
+RabbitMQ's [query parameters](https://www.rabbitmq.com/docs/uri-query-parameters) work under their
+own names:
+
+| Parameter | pub setting |
+|---|---|
+| `connection_timeout` (milliseconds) | `connect-timeout` |
+| `heartbeat` (seconds) | `heartbeat` |
+| `auth_mechanism` | `sasl-mechanisms`; if repeated, the last one counts |
+| `cacertfile`, `certfile`, `keyfile` | `ca-file`, `cert`, `key` |
+| `server_name_indication` | `server-name` |
+| `verify` | `verify_peer` is what pub does; `verify_none` is refused: use `--insecure` if you mean it |
+| `channel_max` | ignored |
+
+`password` is the login password in pub, not the key file's passphrase.
+
+## Settings
 
 | Setting | Default | |
 |---|---|---|
-| `vhost` | `/` | the virtual host (an unknown one is exit 67) |
+| `url-format` | `default` | how the URL path is read: `default`, `legacy` or `strict` ([above](#other-url-formats)) |
+| `vhost` | `/` | the virtual host, unless the path names it (an unknown one is exit 67) |
 | `heartbeat` | `60s` | the smaller of ours and the broker's; `0` takes the broker's |
 | `confirms` | `true` | publisher confirms |
 | `mandatory` | queues yes, exchanges no | an unroutable message is an error |
@@ -37,7 +95,9 @@ An alias saves repeating it: `pub alias add rabbit ramqp://app@rabbit.example --
   `/exchange/amq.topic/KEY`. A `#` in a key is kept, though URLs treat it as a fragment, so quote
   such URLs.
 - Receiving from an exchange binds a private, exclusive queue with the key.
-- The vhost is the `vhost` setting, not part of the path.
+- `/queues/NAME` and `/exchanges/NAME/KEY`, RabbitMQ 4's AMQP 1.0 addresses, mean the same, so a
+  destination works on both `ramqp://` and `amqp://`.
+- In `--dest`, a `/` in an exchange name is `%2F`; other characters aren't encoded.
 
 ## Sending
 

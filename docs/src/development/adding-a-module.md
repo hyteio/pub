@@ -20,6 +20,8 @@
    | Hook | For |
    |---|---|
    | `destination_name` | how a URL becomes a destination (MQTT strips the leading `/` and keeps `#`) |
+   | `prepare_endpoint` | adjusting the resolved URL before anything is checked or shown (NATS reads `nats://TOKEN@host` as a token) |
+   | `read_url`, `no_destination_hint` | a path whose meaning depends on settings (RabbitMQ's `url-format`), and what to say when it names no destination |
    | `destination_options` | provider options passed through to the broker |
    | `message_fields`, `message_capabilities` | which standard fields it can send; capabilities that depend on settings (MQTT 3.1.1 vs 5) |
    | `typed_properties`, `reserved_property_names`, `protocol_headers` | how properties and raw headers map |

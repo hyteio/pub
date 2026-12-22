@@ -13,11 +13,13 @@
 pub mod codec;
 pub mod message;
 pub mod session;
+mod url;
 pub mod wire;
 
 #[cfg(feature = "mock")]
 pub mod mock;
 
+use pub_core::aliases::{AliasValue, InertSetting, SettingAlias};
 use pub_core::{
     Context, Endpoint, Field, Module, Result, SchemeInfo, Session, Setting, SettingType, Verb,
 };
@@ -56,7 +58,18 @@ const fn setting(
 }
 
 const SETTINGS: &[Setting] = &[
-    setting("vhost", SettingType::Text, Some("/"), "the virtual host"),
+    setting(
+        "vhost",
+        SettingType::Text,
+        Some("/"),
+        "the virtual host, unless the URL path names it (see url-format)",
+    ),
+    setting(
+        "url-format",
+        SettingType::OneOf(&["default", "legacy", "strict"]),
+        Some("default"),
+        "how the URL path reads: default = /vhost and a destination (/queue/NAME, ...), both optional; legacy = the destination alone, as before 1.2; strict = RabbitMQ's URI spec, the vhost alone",
+    ),
     setting(
         "heartbeat",
         SettingType::Duration,
@@ -110,6 +123,12 @@ const SETTINGS: &[Setting] = &[
         SettingType::Text,
         None,
         "a name for the connection in RabbitMQ's management UI",
+    ),
+    setting(
+        "verify",
+        SettingType::OneOf(&["verify_peer", "verify_none"]),
+        Some("verify_peer"),
+        "accepted from RabbitMQ URIs: verify_peer is what pub does; verify_none is refused (use insecure)",
     ),
 ];
 
@@ -172,19 +191,49 @@ impl Module for RamqpModule {
         true
     }
 
-    /// The URL path, keeping a `#` wildcard (a URL fragment) in routing keys:
-    /// `ramqp://b/topic/sensors.#`.
+    /// The vhost and destination, as `url-format` reads them; see [`url`].
+    fn read_url(&self, ep: &mut Endpoint) -> Result<()> {
+        url::apply(ep)
+    }
+
     fn destination_name(&self, ep: &Endpoint) -> Option<String> {
-        let mut name = ep.path.clone();
-        if let Some(frag) = &ep.fragment {
-            name.push('#');
-            name.push_str(frag);
+        url::destination(ep)
+    }
+
+    fn no_destination_hint(&self, ep: &Endpoint) -> Option<String> {
+        url::no_destination_hint(ep)
+    }
+
+    /// RabbitMQ's own URI query parameters
+    /// (<https://www.rabbitmq.com/docs/uri-query-parameters>). `heartbeat` is pub's name too.
+    fn setting_aliases(&self) -> &'static [SettingAlias] {
+        const fn same(alias: &'static str, targets: &'static [&'static str]) -> SettingAlias {
+            SettingAlias {
+                alias,
+                targets,
+                value: AliasValue::Same,
+            }
         }
-        if name.is_empty() {
-            ep.prop("destination").map(str::to_string)
-        } else {
-            Some(name)
-        }
+        const ALIASES: &[SettingAlias] = &[
+            SettingAlias {
+                alias: "connection_timeout",
+                targets: &["connect-timeout"],
+                value: AliasValue::Millis,
+            },
+            same("auth_mechanism", &["sasl-mechanisms"]),
+            same("cacertfile", &["ca-file"]),
+            same("certfile", &["cert"]),
+            same("keyfile", &["key"]),
+            same("server_name_indication", &["server-name"]),
+        ];
+        ALIASES
+    }
+
+    fn inert_settings(&self) -> &'static [InertSetting] {
+        &[InertSetting {
+            pattern: "channel_max",
+            reason: "pub uses one channel",
+        }]
     }
 
     fn connect(&self, ep: &Endpoint, ctx: &Context) -> Result<Box<dyn Session>> {

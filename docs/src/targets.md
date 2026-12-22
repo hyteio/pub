@@ -30,7 +30,8 @@ An alias is a named URL with settings, kept in a git-style config file:
 ```
 
 `pub alias add jms.company.com amqs://mq01.company.com:61617 --set user=app` writes that file.
-Anything after the alias name is appended to its URL's path, and a query after it overrides the
+Anything after the alias name is appended to its URL's path (for `ramqp://`, after its
+[vhost](protocols/ramqp.md#urls)), and a query after it overrides the
 alias's settings:
 
 ```bash

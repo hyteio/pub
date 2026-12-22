@@ -1,8 +1,8 @@
 //! Destinations, and pub's message model as AMQP 0-9-1 content.
 //!
-//! - `/queue/NAME` (or `queue://NAME`, or a bare name): the queue — publish
+//! - `/queue/NAME` (or `/queues/NAME`, `queue://NAME`, or a bare name): the queue — publish
 //!   through the default exchange with the queue name as routing key;
-//! - `/exchange/NAME/ROUTING-KEY`: publish to an exchange; receiving binds a
+//! - `/exchange/NAME/ROUTING-KEY` (or `/exchanges/...`; a `/` in NAME is `%2F`): publish to an exchange; receiving binds a
 //!   private queue (or, with `--durable`, a named durable one) with the key;
 //! - `/topic/KEY`: `amq.topic` with that key, as RabbitMQ's STOMP plugin does.
 //!
@@ -30,18 +30,21 @@ pub enum Target {
 impl Target {
     pub fn parse(name: &str) -> Result<Target> {
         let lower = name.to_ascii_lowercase();
-        let t = if let Some(q) = ["/queue/", "queue://"]
+        let t = if let Some(q) = ["/queue/", "/queues/", "queue://"]
             .iter()
             .find(|p| lower.starts_with(**p))
         {
             Target::Queue(name[q.len()..].to_string())
-        } else if let Some(rest) = name.strip_prefix("/exchange/") {
+        } else if let Some(rest) = name
+            .strip_prefix("/exchange/")
+            .or_else(|| name.strip_prefix("/exchanges/"))
+        {
             let (ex, key) = rest.split_once('/').unwrap_or((rest, ""));
             if ex.is_empty() {
                 bail_kind!(Usage, "no exchange name in '{name}'");
             }
             Target::Exchange {
-                name: ex.to_string(),
+                name: unescape_exchange(ex),
                 routing_key: key.to_string(),
             }
         } else if let Some(t) = ["/topic/", "topic://"]
@@ -90,7 +93,43 @@ pub fn destination_name(exchange: &str, routing_key: &str) -> String {
     if exchange.is_empty() {
         format!("/queue/{routing_key}")
     } else {
-        format!("/exchange/{exchange}/{routing_key}")
+        format!("/exchange/{}/{routing_key}", escape_exchange(exchange))
+    }
+}
+
+/// An exchange name as one segment of a destination: `/` is `%2F`. Other names stay as they are,
+/// except that a literal `%2F` or `%25` gets its `%` escaped, so [`unescape_exchange`] restores it.
+pub fn escape_exchange(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for (i, c) in name.char_indices() {
+        match c {
+            '/' => out.push_str("%2F"),
+            '%' if escaped_char(&name[i..]).is_some() => out.push_str("%25"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+pub fn unescape_exchange(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    let mut rest = segment;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let (c, len) = escaped_char(rest).map_or(('%', 1), |c| (c, 3));
+        out.push(c);
+        rest = &rest[len..];
+    }
+    out + rest
+}
+
+/// The character a leading `%2F` or `%25` stands for.
+fn escaped_char(s: &str) -> Option<char> {
+    match s.get(..3)? {
+        "%2F" | "%2f" => Some('/'),
+        "%25" => Some('%'),
+        _ => None,
     }
 }
 
@@ -268,6 +307,32 @@ pub fn from_delivery(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exchange_names_with_slashes() {
+        for name in ["a/b", "100%", "%2F", "%25", "%252F", "%%2f/", "%2/", "é%é"] {
+            assert_eq!(unescape_exchange(&escape_exchange(name)), name);
+            let shown = destination_name(name, "k/1");
+            assert_eq!(
+                Target::parse(&shown).unwrap(),
+                Target::Exchange {
+                    name: name.into(),
+                    routing_key: "k/1".into()
+                },
+                "{shown}"
+            );
+        }
+        assert_eq!(destination_name("100%", "k"), "/exchange/100%/k");
+        // RabbitMQ 4's AMQP 1.0 addresses.
+        assert_eq!(
+            Target::parse("/queues/q").unwrap(),
+            Target::parse("/queue/q").unwrap()
+        );
+        assert_eq!(
+            Target::parse("/exchanges/e/k").unwrap(),
+            Target::parse("/exchange/e/k").unwrap()
+        );
+    }
 
     #[test]
     fn targets() {

@@ -5,6 +5,26 @@ Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releas
 
 ## 1.2.0 (unreleased)
 
+### Changed: RabbitMQ URLs
+
+`ramqp://` URLs now start with the vhost, like RabbitMQ's own URIs:
+`ramqp://host/orders-vhost/queue/orders`. The vhost is optional, so `ramqp://host/queue/orders` still
+works.
+
+**What breaks:** a bare queue name. `ramqp://host/orders` was the queue `orders` and is now the vhost
+`orders`; `send` and `recv` stop before connecting and say so. Write `ramqp://host/queue/orders`, or
+keep the old format for every URL:
+
+```ini
+[module "ramqp"]
+	url-format = legacy
+```
+
+`url-format = strict` follows RabbitMQ's URI specification exactly: the path is only the vhost, and
+the destination comes from `--dest` or the `destination` setting. RabbitMQ's query parameters
+(`connection_timeout`, `cacertfile`, ...) work too, and `%2F` works inside vhost, queue and exchange
+names. See [RabbitMQ URLs](protocols/ramqp.md#urls).
+
 ### New protocols
 
 - **NATS** (`nats://`, `natss://`, `nats+tls://`): `send`, `recv` and `ping` for core NATS, with
