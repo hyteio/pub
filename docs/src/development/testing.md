@@ -64,10 +64,10 @@ cargo llvm-cov report --html --ignore-filename-regex '(mock\.rs|/tests/|tests\.r
 | Job | Does |
 |---|---|
 | lint | rustfmt, and clippy with warnings as errors |
-| test | the tests on Linux and macOS |
+| test, test-macos | the tests on Linux and macOS |
 | features | `pub` with no modules, then each module and format alone, warnings as errors |
 | deny | `cargo deny check`: RustSec advisories, licenses, the ban on aws-lc and OpenSSL |
-| interop | the real-broker suite in Docker |
+| interop | the real-broker suite in Docker, once the Linux tests pass |
 | docs | regenerates the reference pages, checks they're committed, and builds this book |
 
 The weekly run catches new advisories even when the code hasn't changed. Run the workflow by hand
