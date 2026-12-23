@@ -1,6 +1,6 @@
 //! OpenWire v12 data structures and commands.
 //!
-//! Field order follows `docs/src/development/openwire/v12-layouts.txt` (extracted from the
+//! Field order follows `docs/development/openwire/v12-layouts.txt` (extracted from the
 //! generated Java marshallers). Each structure is declared once; the same
 //! declaration drives loose and tight encoding through [`Field`].
 

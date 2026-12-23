@@ -32,7 +32,7 @@ interop/             the real-broker test harness
 5. Formats turn `Message`s into output (and documents back into `Message`s for `send`); header
    strategies decide what a replayed message keeps.
 
-Errors carry an `ErrorKind`, which becomes the [exit code](../reference/exit-codes.md).
+Errors carry an `ErrorKind`, which becomes the [exit code](../src/reference/exit-codes.md).
 
 ## Many connections
 

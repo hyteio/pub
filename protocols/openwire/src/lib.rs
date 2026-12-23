@@ -1,7 +1,7 @@
 //! ActiveMQ OpenWire module for pub (`amq://`, `amqs://`).
 //!
 //! OpenWire v12, tight encoding preferred (loose as fallback). The format
-//! reference, derived from the ActiveMQ client source, is `docs/src/development/openwire/` in
+//! reference, derived from the ActiveMQ client source, is `docs/development/openwire/` in
 //! the repository; field layouts are generated from the Java marshallers.
 //!
 //! - [`utf`]: Java modified UTF-8

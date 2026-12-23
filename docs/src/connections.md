@@ -81,4 +81,4 @@ names are looked up once per run.
 ## How it works
 
 A few threads (`--workers`, 4 by default) serve all the connections through epoll or kqueue; see
-[Architecture](development/architecture.md#many-connections).
+[Architecture](https://github.com/hyteio/pub/blob/main/docs/development/architecture.md#many-connections).
