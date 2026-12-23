@@ -28,10 +28,12 @@ if [ -n "$latest" ]; then
 else
   cp -R "$main/." "$out/"
 fi
+"$here/remove-development.py" "$out"
 cp -R "$main/." "$out/main/"
 for v in $versions; do
   mkdir -p "$out/$v"
   cp -R "$releases/$v/." "$out/$v/"
+  "$here/remove-development.py" "$out/$v"
 done
 
 {
