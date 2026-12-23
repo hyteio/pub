@@ -3,13 +3,12 @@ name: Docs
 # Publishes the documentation site to GitHub Pages: the latest release at /pub/, every release at
 # /pub/vX.Y.Z/ (from the pub-docs-vX.Y.Z.tar.gz published with it, see release.yml) and main at
 # /pub/main/, with a version picker on every page (docs/site/). Runs on every push to main that
-# changes docs/, when a release calls it, and by hand from the Actions tab (Docs → Run workflow).
+# changes docs/, when a release starts it, and by hand from the Actions tab (Docs → Run workflow).
 on:
   push:
     branches: [main]
     paths: ["docs/**", ".github/workflows/docs.yml"]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
@@ -65,8 +64,7 @@ jobs:
           path: ${{ runner.temp }}/site
       - id: deploy
         uses: actions/deploy-pages@v5
-      # GitHub can report success and keep the old site when it was already published from this commit,
-      # which is what happens when a release tags the last commit that changed the docs.
+      # GitHub can report success and keep the old site when it was already published from this commit.
       - name: the latest release is on the site
         run: |
           latest=$(ls "$RUNNER_TEMP/releases" | sort -V | tail -1)
