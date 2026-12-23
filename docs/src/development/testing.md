@@ -122,6 +122,10 @@ The site is republished on every push to `main` that changes `docs/`, by each re
 from the Actions tab (Docs → Run workflow). Releases before 1.0.4 have no docs bundle, so they
 aren't on the site.
 
+GitHub may ignore a second publish from the same commit, and still report success. A release that tags
+the last commit that changed the docs can run into this. The workflow then fails at "the latest release
+is on the site": merge a change to `docs/` into `main`, and the site is published from the new commit.
+
 To try the site locally (served at `http://localhost:8000/pub/`):
 
 ```bash

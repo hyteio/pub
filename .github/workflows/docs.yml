@@ -65,3 +65,15 @@ jobs:
           path: ${{ runner.temp }}/site
       - id: deploy
         uses: actions/deploy-pages@v5
+      # GitHub can report success and keep the old site when it was already published from this commit,
+      # which is what happens when a release tags the last commit that changed the docs.
+      - name: the latest release is on the site
+        run: |
+          latest=$(ls "$RUNNER_TEMP/releases" | sort -V | tail -1)
+          url="https://hyteio.github.io/pub/$latest/"
+          for try in $(seq 12); do
+            curl -sf -o /dev/null --max-time 10 "$url?run=$GITHUB_RUN_ID-$try" && exit 0
+            sleep 10
+          done
+          echo "::error::$url isn't there. Merge a change to docs/ into main to publish the site from a new commit."
+          exit 1
