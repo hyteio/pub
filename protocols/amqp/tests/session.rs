@@ -195,6 +195,20 @@ fn browse_and_brokers_that_cannot() {
         2
     );
 
+    // A late answer to one batch's drain is not the end of the next batch.
+    let late = MockBroker::start(MockConfig {
+        late_drain: true,
+        ..Default::default()
+    });
+    let mut s = connect(&late.url("?credit=2")).unwrap();
+    for i in 0..5 {
+        s.send(&q, &text(&format!("m{i}"))).unwrap();
+    }
+    assert_eq!(
+        bodies(|k| s.browse(&q, &all, k)).unwrap(),
+        ["m0", "m1", "m2", "m3", "m4"]
+    );
+
     // A broker that ignores copy distribution would consume: refused.
     let rabbit = MockBroker::start(MockConfig {
         no_copy: true,

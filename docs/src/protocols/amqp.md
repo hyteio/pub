@@ -72,7 +72,7 @@ exit 1 (`amqp:not-implemented`); use [`ramqp://`](ramqp.md) for transactions the
 
 ## Browsing
 
-Browsing uses copy distribution, drained in batches to find the end. A broker that doesn't agree to
+Browsing uses copy distribution, in batches of `credit`, with a drain to find the end. A broker that doesn't agree to
 copy (RabbitMQ's classic queues) would consume instead, so pub refuses.
 
 ## ActiveMQ

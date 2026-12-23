@@ -89,6 +89,9 @@ fn duration_setting(ep: &Endpoint, key: &str, default: Duration) -> Result<Durat
     }
 }
 
+/// How long the broker sends nothing before a browse asks whether the queue is read.
+const BROWSE_QUIET: Duration = Duration::from_millis(100);
+
 /// A sender link's handle and credit.
 struct Sender {
     handle: u32,
@@ -1262,6 +1265,12 @@ impl AmqpSession {
         let mut outstanding = credit;
         // Where the current browse batch ends: the drain answer for it says so.
         let mut batch_end = delivery_count.wrapping_add(credit);
+        // Whether the current batch was asked for with a drain. The first one is. When
+        // messages use a batch up, the drain has no answer yet or never gets one, and
+        // Artemis then takes back the next credit with a late answer while messages are
+        // still in the queue. So later batches are plain credit, drained once the broker
+        // goes quiet, and only the answer to the current batch's own drain is the end.
+        let mut draining = browse;
         self.send_session_flow(Some((handle, delivery_count, credit, browse)))?;
 
         let max_payload = self.conn.limits().max_payload;
@@ -1287,7 +1296,14 @@ impl AmqpSession {
                     (None, true) => self.conn.reply_deadline(),
                     (d, _) => [d, idle_until].into_iter().flatten().min(),
                 };
-                let Some((p, payload)) = self.recv_until(wait)? else {
+                let quiet = (browse && !draining).then(|| Instant::now() + BROWSE_QUIET);
+                let until = [wait, quiet].into_iter().flatten().min();
+                let Some((p, payload)) = self.recv_until(until)? else {
+                    if quiet.is_some() && until == quiet {
+                        draining = true;
+                        self.send_session_flow(Some((handle, delivery_count, outstanding, true)))?;
+                        continue;
+                    }
                     if browse && deadline.is_none() {
                         bail_kind!(
                             Timeout,
@@ -1366,11 +1382,12 @@ impl AmqpSession {
                             if outstanding == 0 && opts.count.is_none_or(|c| received < c) {
                                 outstanding = credit;
                                 batch_end = delivery_count.wrapping_add(credit);
+                                draining = false;
                                 self.send_session_flow(Some((
                                     handle,
                                     delivery_count,
                                     credit,
-                                    true,
+                                    false,
                                 )))?;
                             }
                             continue;
@@ -1398,7 +1415,14 @@ impl AmqpSession {
                             && f.delivery_count == Some(batch_end)
                             && outstanding > 0
                         {
-                            break;
+                            if draining {
+                                break;
+                            }
+                            // A late answer took this batch's credit: ask again.
+                            delivery_count = batch_end;
+                            outstanding = credit;
+                            batch_end = delivery_count.wrapping_add(credit);
+                            self.send_session_flow(Some((handle, delivery_count, credit, false)))?;
                         }
                     }
                     Performative::Detach(d) if d.handle == handle => {

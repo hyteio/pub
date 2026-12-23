@@ -37,6 +37,9 @@ pub struct MockConfig {
     pub missing: Option<String>,
     /// Accept filters without applying them (left out of the attach reply).
     pub ignore_filters: bool,
+    /// Answer a drain that messages used up only when the next credit arrives, and
+    /// take that credit back with it, as Artemis can.
+    pub late_drain: bool,
 }
 
 #[derive(Default)]
@@ -145,6 +148,8 @@ struct Link {
     credit: u32,
     delivery_count: u32,
     drain: bool,
+    /// A drain used up by messages is still to be answered (`late_drain`).
+    late: bool,
     copy: bool,
     browse_next: usize,
     settled: bool,
@@ -155,6 +160,31 @@ struct Link {
     partial_first: Option<(u32, bool, Option<DeliveryState>)>,
     /// The transaction coordinator.
     coordinator: bool,
+}
+
+/// Use up the credit a link has left, and say so.
+fn drained(
+    conn: &mut Connection<AmqpCodec>,
+    l: &mut Link,
+    next_outgoing: u32,
+) -> pub_core::Result<()> {
+    l.delivery_count += l.credit;
+    l.credit = 0;
+    l.drain = false;
+    send(
+        conn,
+        Performative::Flow(Flow {
+            next_incoming_id: Some(0),
+            incoming_window: 2048,
+            next_outgoing_id: next_outgoing,
+            outgoing_window: 2048,
+            handle: Some(l.handle),
+            delivery_count: Some(l.delivery_count),
+            link_credit: Some(0),
+            drain: Some(true),
+            ..Default::default()
+        }),
+    )
 }
 
 /// A declare or discharge sent to the coordinator; returns the answer.
@@ -349,25 +379,10 @@ fn serve(tcp: TcpStream, state: &Mutex<State>, cfg: &MockConfig) -> pub_core::Re
             }
             if l.drain && l.credit > 0 {
                 // Drained: use the rest of the credit up.
-                l.delivery_count += l.credit;
-                l.credit = 0;
-                l.drain = false;
-                send(
-                    &mut conn,
-                    Performative::Flow(Flow {
-                        next_incoming_id: Some(0),
-                        incoming_window: 2048,
-                        next_outgoing_id: next_outgoing,
-                        outgoing_window: 2048,
-                        handle: Some(l.handle),
-                        delivery_count: Some(l.delivery_count),
-                        link_credit: Some(0),
-                        drain: Some(true),
-                        ..Default::default()
-                    }),
-                )?;
+                drained(&mut conn, l, next_outgoing)?;
             } else if l.drain && l.credit == 0 {
                 l.drain = false;
+                l.late = cfg.late_drain;
             }
         }
 
@@ -491,6 +506,7 @@ fn serve(tcp: TcpStream, state: &Mutex<State>, cfg: &MockConfig) -> pub_core::Re
                     credit: 0,
                     delivery_count: 0,
                     drain: false,
+                    late: false,
                     copy,
                     browse_next: 0,
                     settled: a.snd_settle_mode == Some(settle::SND_SETTLED),
@@ -510,6 +526,9 @@ fn serve(tcp: TcpStream, state: &Mutex<State>, cfg: &MockConfig) -> pub_core::Re
                         .wrapping_add(f.link_credit.unwrap_or(0))
                         .wrapping_sub(l.delivery_count);
                     l.drain = f.drain.unwrap_or(false);
+                    if std::mem::take(&mut l.late) {
+                        drained(&mut conn, l, next_outgoing)?;
+                    }
                 }
             }
             Performative::Transfer(t) => {

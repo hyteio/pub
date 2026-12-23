@@ -3,6 +3,11 @@
 Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releases); see
 [Installation](installation.md).
 
+## 1.2.1
+
+- AMQP: `browse` on Artemis could stop early, with exit code 0, when the queue held more messages
+  than the `credit` (1000 by default). It now reads the whole queue.
+
 ## 1.2.0
 
 ### Changed: RabbitMQ URLs
