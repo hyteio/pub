@@ -5,11 +5,6 @@ Downloads for every release are on [GitHub](https://github.com/hyteio/pub/releas
 
 ## 1.2.1
 
-- AMQP: `browse` on Artemis could stop early, with exit code 0, when the queue held more messages
-  than the `credit` (1000 by default). It now reads the whole queue.
-
-## 1.2.0
-
 ### Changed: RabbitMQ URLs
 
 `ramqp://` URLs now start with the vhost, like RabbitMQ's own URIs:
@@ -50,6 +45,11 @@ names. See [RabbitMQ URLs](protocols/ramqp.md#urls).
 - **`pub conns`** opens many connections at once (10,000 and more), holds them, optionally subscribed,
   and reports connect times, failures and drops, as text or JSON. For every protocol but Kafka. See
   [Many connections](connections.md).
+
+### Fixed
+
+- AMQP: `browse` on Artemis could stop early, with exit code 0, when the queue held more messages
+  than the `credit` (1000 by default). It now reads the whole queue.
 
 ### Everything else
 
