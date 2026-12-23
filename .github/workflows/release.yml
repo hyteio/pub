@@ -176,12 +176,15 @@ jobs:
           git diff --cached --quiet || git commit -m "pub $version"
           git push
 
-  # The site, now including this release's docs (see docs.yml).
+  # The site, now including this release's docs (see docs.yml). It runs on its own from main:
+  # GitHub keeps the old site when it is published from a tag on a commit main already published.
   docs:
+    name: start the Docs workflow
     needs: release
+    runs-on: ubuntu-latest
     permissions:
-      contents: read
-      actions: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/docs.yml
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main
