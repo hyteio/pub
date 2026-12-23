@@ -1170,6 +1170,7 @@ fn stomp_tls_and_auth() {
 fn mqtt_brokers() -> Vec<(&'static str, String, &'static [&'static str])> {
     vec![
         ("mosquitto", env("PUB_IT_MOSQUITTO"), &["5", "3.1.1"]),
+        ("hivemq", env("PUB_IT_HIVEMQ"), &["5", "3.1.1"]),
         ("artemis", env("PUB_IT_ARTEMIS_MQTT"), &["5", "3.1.1"]),
         ("activemq", env("PUB_IT_ACTIVEMQ_MQTT"), &["3.1.1"]),
     ]
@@ -1442,8 +1443,10 @@ fn mqtt_wills_shared_subscriptions_and_topic_aliases() {
                 ])
             };
             let (a, b) = (member(), member());
-            for i in 0..6 {
-                ok(&["send", &jobs, "-O", &ver, "-d", &format!("j{i}")]);
+            // HiveMQ picks a member at random for each message: send enough that both get some.
+            let sent: Vec<String> = (0..24).map(|i| format!("j{i:02}")).collect();
+            for job in &sent {
+                ok(&["send", &jobs, "-O", &ver, "-d", job]);
             }
             let (a, b) = (a.join().unwrap(), b.join().unwrap());
             let mut all: Vec<String> = [&a, &b]
@@ -1456,13 +1459,7 @@ fn mqtt_wills_shared_subscriptions_and_topic_aliases() {
                 })
                 .collect();
             all.sort();
-            assert_eq!(
-                all,
-                (0..6).map(|i| format!("j{i}")).collect::<Vec<_>>(),
-                "{what}: {} / {}",
-                stderr(&a),
-                stderr(&b)
-            );
+            assert_eq!(all, sent, "{what}: {} / {}", stderr(&a), stderr(&b));
             assert!(
                 !a.stdout.is_empty() && !b.stdout.is_empty(),
                 "{what}: both members get some"
@@ -1499,25 +1496,24 @@ fn mqtt_durable_session_with_two_filters_warns() {
 
 #[test]
 #[ignore]
-fn mqtt_tls_and_auth_on_mosquitto() {
+fn mqtt_tls_and_auth() {
     let ca = ca();
-    let tls = format!(
-        "{}/{}/t",
-        env("PUB_IT_MOSQUITTO_TLS"),
-        unique("mqtts").replace('.', "-")
-    );
-    ok(&["ping", &tls, "-O", &ca]);
-    assert_eq!(code(&["ping", &tls]), Some(35));
-    let l = listen(vec![
-        "recv".into(),
-        tls.clone(),
-        "-O".into(),
-        ca.clone(),
-        "-m".into(),
-        "10s".into(),
-    ]);
-    ok(&["send", &tls, "-O", &ca, "-d", "secure"]);
-    assert_eq!(String::from_utf8_lossy(&l.join().unwrap().stdout), "secure");
+    for broker in [env("PUB_IT_MOSQUITTO_TLS"), env("PUB_IT_HIVEMQ_TLS")] {
+        let tls = format!("{broker}/{}/t", unique("mqtts").replace('.', "-"));
+        ok(&["ping", &tls, "-O", &ca]);
+        assert_eq!(code(&["ping", &tls]), Some(35), "{tls}");
+        let l = listen(vec![
+            "recv".into(),
+            tls.clone(),
+            "-O".into(),
+            ca.clone(),
+            "-m".into(),
+            "10s".into(),
+        ]);
+        ok(&["send", &tls, "-O", &ca, "-d", "secure"]);
+        let out = l.join().unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "secure", "{tls}");
+    }
 
     let auth = env("PUB_IT_MOSQUITTO_AUTH");
     ok(&["ping", &auth, "-u", "app:s3cret"]);
@@ -3253,6 +3249,8 @@ fn websocket_mqtt() {
             env("PUB_IT_MOSQUITTO_WSS"),
             vec!["-O", &ca],
         ),
+        ("hivemq", env("PUB_IT_HIVEMQ_WS"), vec![]),
+        ("hivemq wss", env("PUB_IT_HIVEMQ_WSS"), vec!["-O", &ca]),
         (
             "activemq",
             format!("mqtt+ws://{}", env("PUB_IT_ACTIVEMQ_WS")),
