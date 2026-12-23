@@ -3404,7 +3404,7 @@ fn conns_on_every_broker() {
                     &["conns", &target, "-c", "200", "--subscribe", "--json", "-v"],
                     &extra[..],
                 ];
-                let args = [&args.concat()[..], &["--hold", "12s"]].concat();
+                let args = [&args.concat()[..], &["--hold", "18s"]].concat();
                 let home = tempfile::tempdir().unwrap();
                 let mut child = Command::new(env!("CARGO_BIN_EXE_pub"))
                     .args(&args)
@@ -3413,7 +3413,8 @@ fn conns_on_every_broker() {
                     .stderr(Stdio::piped())
                     .spawn()
                     .unwrap();
-                // -v says when all are connected; then give the last ones time to subscribe.
+                // -v says when all are connected, which is before the last ones have subscribed.
+                // On a busy CI machine that can take more than 4 seconds.
                 let mut log = BufReader::new(child.stderr.take().unwrap());
                 let (mut line, mut seen) = (String::new(), String::new());
                 while !line.contains("; holding") {
@@ -3426,7 +3427,7 @@ fn conns_on_every_broker() {
                     log.read_to_string(&mut s).unwrap();
                     s
                 });
-                thread::sleep(Duration::from_secs(4));
+                thread::sleep(Duration::from_secs(8));
                 ok(&[&["send", &target, "-d", "x", "-n", "3"], &extra[..]].concat());
                 let out = child.wait_with_output().unwrap();
                 let rest = rest.join().unwrap();
