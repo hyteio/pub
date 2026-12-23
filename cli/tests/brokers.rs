@@ -1616,7 +1616,15 @@ fn mqtt_activemq_wildcard_url_and_version_hint() {
 #[ignore]
 fn wrong_port_names_the_protocol() {
     let openwire = env("PUB_IT_ACTIVEMQ").replacen("amq://", "amqp://", 1);
-    let o = pub_cmd(&["ping", &openwire], None);
+    // Now and then ActiveMQ closes on the bad header before it has sent its own first
+    // frame, and then there is nothing to recognise: try again.
+    let mut o = pub_cmd(&["ping", &openwire], None);
+    for _ in 0..4 {
+        if !stderr(&o).contains("connection closed by server") {
+            break;
+        }
+        o = pub_cmd(&["ping", &openwire], None);
+    }
     assert!(!o.status.success());
     assert!(
         stderr(&o).contains("the server looks like an ActiveMQ OpenWire port"),
