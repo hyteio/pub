@@ -111,12 +111,14 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
 | Path | Contents |
 |---|---|
 | `/pub/` | the latest release |
-| `/pub/vX.Y.Z/` | each release, exactly as it shipped (from its `pub-docs-vX.Y.Z.tar.gz`) |
+| `/pub/vX.Y.Z/` | each release, as it shipped (from its `pub-docs-vX.Y.Z.tar.gz`) |
 | `/pub/main/` | `main`, which can include unreleased changes |
 
 `docs/site/assemble.sh` puts them together and adds `docs/site/version-picker.js` to every page:
 a version menu in the top bar, and a note on older and `main` pages pointing to the latest release.
-Released books aren't rebuilt, so their content stays as it was; the picker comes from `main`.
+Released books aren't rebuilt, so their content stays as it was; the picker comes from `main`. The one
+exception is the Development section that 1.0.4 and 1.2.1 were released with:
+`docs/site/remove-development.py` takes it out of the site's copies.
 
 The site is republished on every push to `main` that changes `docs/`, by each release, and by hand
 from the Actions tab (Docs → Run workflow). Releases before 1.0.4 have no docs bundle, so they
