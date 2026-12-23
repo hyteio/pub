@@ -178,7 +178,13 @@ impl Module for MqttModule {
     }
 
     fn verbs(&self) -> &'static [Verb] {
-        &[Verb::Send, Verb::Receive, Verb::Unsubscribe, Verb::Ping]
+        &[
+            Verb::Send,
+            Verb::Receive,
+            Verb::Unsubscribe,
+            Verb::Ping,
+            Verb::Connections,
+        ]
     }
 
     fn settings(&self) -> &'static [Setting] {

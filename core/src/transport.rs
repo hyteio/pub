@@ -1,7 +1,9 @@
 //! Shared socket handling: DNS, TCP options, timeouts, optional TLS.
 
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use socket2::{Domain, Protocol, SockRef, Socket, TcpKeepalive, Type};
 use std::time::Duration;
@@ -15,6 +17,93 @@ use crate::trace::Trace;
 use crate::ws::{self, WsStream};
 use crate::{bail_kind, err};
 
+/// A TCP socket whose reads and writes park the session instead of the thread when it runs in
+/// [`crate::pool`]. Everywhere else it is a plain blocking socket.
+#[derive(Debug)]
+pub struct Sock(pub TcpStream);
+
+#[cfg(unix)]
+use crate::pool as io_hooks;
+
+/// No pool here: plain blocking calls.
+#[cfg(not(unix))]
+mod io_hooks {
+    use super::*;
+
+    pub fn read(mut tcp: &TcpStream, buf: &mut [u8]) -> io::Result<usize> {
+        tcp.read(buf)
+    }
+
+    pub fn write(mut tcp: &TcpStream, buf: &[u8]) -> io::Result<usize> {
+        tcp.write(buf)
+    }
+
+    pub fn connect(s: &Socket, addr: &SocketAddr, timeout: Option<Duration>) -> io::Result<()> {
+        match timeout {
+            Some(t) => s.connect_timeout(&(*addr).into(), t),
+            None => s.connect(&(*addr).into()),
+        }
+    }
+}
+
+impl Read for Sock {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        io_hooks::read(&self.0, buf)
+    }
+}
+
+impl Write for Sock {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        io_hooks::write(&self.0, buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A host's addresses, or why there are none.
+type Resolved = std::result::Result<Vec<SocketAddr>, String>;
+
+/// What many connections to one endpoint have in common, worked out once (`pub conns`): the
+/// servers' addresses and the TLS setup. TLS sessions aren't resumed, so that every connection
+/// does the full handshake a new client would.
+#[derive(Default)]
+pub struct Shared {
+    addresses: Mutex<HashMap<(String, u16), Resolved>>,
+    tls: Mutex<Option<Arc<rustls::ClientConfig>>>,
+}
+
+impl Shared {
+    fn addresses(&self, host: &str, port: u16) -> Resolved {
+        let mut known = self
+            .addresses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        known
+            .entry((host.to_string(), port))
+            .or_insert_with(|| resolve(host, port))
+            .clone()
+    }
+
+    fn tls(&self, opts: &TlsOptions) -> Result<Arc<rustls::ClientConfig>> {
+        let mut known = self.tls.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(config) = &*known {
+            return Ok(config.clone());
+        }
+        let mut config = Arc::unwrap_or_clone(tls::client_config(opts)?);
+        config.resumption = rustls::client::Resumption::disabled();
+        Ok(known.insert(Arc::new(config)).clone())
+    }
+}
+
+fn resolve(host: &str, port: u16) -> Resolved {
+    (host, port)
+        .to_socket_addrs()
+        .map(Iterator::collect)
+        .map_err(|e| e.to_string())
+}
+
 pub enum Stream {
     Plain(TcpStream),
     Tls(Box<TlsStream>),
@@ -26,7 +115,7 @@ impl Stream {
     pub fn tcp(&self) -> &TcpStream {
         match self {
             Stream::Plain(s) => s,
-            Stream::Tls(s) => &s.sock,
+            Stream::Tls(s) => &s.sock.0,
             Stream::Ws(s) => s.inner().tcp(),
         }
     }
@@ -64,7 +153,7 @@ impl Stream {
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         match self {
-            Stream::Plain(s) => s.read(buf),
+            Stream::Plain(s) => io_hooks::read(s, buf),
             Stream::Tls(s) => s.read(buf),
             Stream::Ws(s) => s.read(buf),
         }
@@ -74,7 +163,7 @@ impl Read for Stream {
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         match self {
-            Stream::Plain(s) => s.write(buf),
+            Stream::Plain(s) => io_hooks::write(s, buf),
             Stream::Tls(s) => s.write(buf),
             Stream::Ws(s) => s.write(buf),
         }
@@ -281,10 +370,7 @@ fn open_socket(addr: &SocketAddr, opts: &SocketOptions, trace: &Trace) -> io::Re
             "warning: could not configure TCP keepalive: {e}"
         ));
     }
-    match opts.connect_timeout {
-        Some(t) => socket.connect_timeout(&(*addr).into(), t)?,
-        None => socket.connect(&(*addr).into())?,
-    }
+    io_hooks::connect(&socket, addr, opts.connect_timeout)?;
     Ok(socket.into())
 }
 
@@ -374,7 +460,12 @@ pub fn start_tls(
         Stream::Ws(_) => bail_kind!(Tls, "TLS can't start inside a WebSocket; use a +wss scheme"),
     };
     let tls_opts = TlsOptions::from_endpoint(ep)?;
+    let config = match &ep.shared.0 {
+        Some(shared) => shared.tls(&tls_opts)?,
+        None => tls::client_config(&tls_opts)?,
+    };
     let stream = Stream::Tls(Box::new(tls::handshake(
+        config,
         tcp,
         &ep.host,
         &tls_opts,
@@ -396,10 +487,11 @@ fn connect_tcp(
 ) -> Result<TcpStream> {
     let port = ep.port.unwrap_or(scheme.default_port);
 
-    let addrs: Vec<_> = (ep.host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|e| err!(Connect, "could not resolve host {}: {e}", ep.host))?
-        .collect();
+    let addrs = match &ep.shared.0 {
+        Some(shared) => shared.addresses(&ep.host, port),
+        None => resolve(&ep.host, port),
+    }
+    .map_err(|e| err!(Connect, "could not resolve host {}: {e}", ep.host))?;
     if addrs.is_empty() {
         bail_kind!(Connect, "could not resolve host {}", ep.host);
     }
@@ -453,7 +545,13 @@ fn connect_tcp(
             Connect,
             "failed to connect to {}:{port}: {}",
             ep.host,
-            e.map(|e| e.to_string()).unwrap_or_default()
+            e.map(|e| match e.kind() {
+                io::ErrorKind::AddrNotAvailable => {
+                    format!("{e}; there may be no local port left for this address")
+                }
+                _ => e.to_string(),
+            })
+            .unwrap_or_default()
         ),
     };
 

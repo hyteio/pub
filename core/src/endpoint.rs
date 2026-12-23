@@ -133,6 +133,19 @@ pub struct Endpoint {
     pub aliased: BTreeMap<String, String>,
     /// Inert settings the module accepted and set aside: (name as written, reason).
     pub ignored: Vec<(String, &'static str)>,
+    /// Set when many connections go to this endpoint; see [`crate::transport::Shared`].
+    pub shared: SharedRef,
+}
+
+/// An optional [`Shared`](crate::transport::Shared). It holds no settings, so it doesn't
+/// make endpoints differ.
+#[derive(Clone, Default)]
+pub struct SharedRef(pub Option<std::sync::Arc<crate::transport::Shared>>);
+
+impl PartialEq for SharedRef {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Like a derived `Debug`, with passwords masked.
@@ -436,6 +449,7 @@ impl Endpoint {
                 .collect(),
             aliased: BTreeMap::new(),
             ignored: Vec::new(),
+            shared: SharedRef::default(),
             names: url
                 .query_pairs()
                 .map(|(k, _)| (k.to_ascii_lowercase(), k.into_owned()))

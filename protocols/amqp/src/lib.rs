@@ -176,6 +176,7 @@ impl Module for AmqpModule {
             Verb::Unsubscribe,
             Verb::Move,
             Verb::Ping,
+            Verb::Connections,
         ]
     }
 

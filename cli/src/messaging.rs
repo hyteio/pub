@@ -28,7 +28,7 @@ use crate::cli::{
 /// Settings are checked against the schema: bad values and unknown keys given on
 /// the command line fail; unknown keys from config files only warn.
 /// Also returns `core.config.strict`.
-fn resolve(registry: &Registry, conn: &ConnArgs) -> Result<(Endpoint, bool)> {
+pub fn resolve(registry: &Registry, conn: &ConnArgs) -> Result<(Endpoint, bool)> {
     let cfg = Config::load()?;
     let strict = cfg.strict()?;
     let mut ep = registry.resolve_endpoint(&conn.target, &cfg)?;
@@ -127,7 +127,7 @@ fn apply_overrides(ep: &mut Endpoint, conn: &ConnArgs) -> Result<()> {
     Ok(())
 }
 
-fn destination(module: &dyn Module, ep: &Endpoint, flag: &Option<String>) -> Result<String> {
+pub fn destination(module: &dyn Module, ep: &Endpoint, flag: &Option<String>) -> Result<String> {
     let dest = flag.clone().or_else(|| module.destination_name(ep)).ok_or_else(|| {
         if let Some(hint) = module.no_destination_hint(ep) {
             return err!(Usage, "no destination: {hint}");

@@ -21,6 +21,9 @@ pub-format-xml = { path = "formats/xml" }
 anyhow = "1"
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+# `pub conns`: a small stack per connection, and epoll/kqueue to serve them from a few threads.
+corosensei = "0.3"
+mio = { version = "1", default-features = false, features = ["os-poll", "os-ext"] }
 # Pure-Rust zlib for OpenWire compression (jms.useCompression).
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 percent-encoding = "2"

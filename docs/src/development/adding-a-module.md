@@ -10,7 +10,8 @@
 
 3. Implement `pub_core::Session`, overriding what the protocol supports: `send`, `receive`,
    `browse`, `unsubscribe`, `begin`/`commit`/`rollback`, `move_messages`, the destination methods,
-   `info`. Anything left out reports the command as unsupported.
+   `info`, and `stay` (keep an idle connection alive, for `pub conns`; see
+   [Many connections](architecture.md#many-connections)). Anything left out reports the command as unsupported.
 
 4. Implement `pub_core::Module`: its name, the schemes it handles (`SchemeInfo { scheme,
    default_port, tls }`), the `Verb`s it supports, and `connect`. Declare every setting the module

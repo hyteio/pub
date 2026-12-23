@@ -3358,3 +3358,78 @@ fn websocket_amqp_and_paths() {
     assert!(!o.status.success(), "{}", stderr(&o));
     eprintln!("wrong path: {}", stderr(&o));
 }
+
+/// 200 connections of `pub conns` subscribe to a topic; all get every message sent to it.
+#[test]
+#[ignore]
+fn conns_on_every_broker() {
+    let mut cases: Vec<(String, String, Vec<String>)> = Vec::new();
+    for b in brokers() {
+        let topic = unique("conns");
+        let dest = format!("/topic/{topic}");
+        cases.push((b.url.clone(), dest.clone(), vec![]));
+        let tls = vec!["-O".to_string(), ca()];
+        cases.push((b.tls.clone(), dest + ".tls", tls));
+    }
+    let topics = stomp_brokers().into_iter().map(|b| b.1);
+    let topics = topics.chain(
+        amqp_brokers()
+            .into_iter()
+            .filter(|b| b.0 != "rabbitmq")
+            .map(|b| b.1),
+    );
+    for url in topics.chain([env("PUB_IT_RABBITMQ_RAMQP")]) {
+        cases.push((url, format!("/topic/{}", unique("conns")), vec![]));
+    }
+    for (_, url, versions) in mqtt_brokers() {
+        for v in versions {
+            let version = vec!["-O".to_string(), format!("version={v}")];
+            cases.push((url.clone(), format!("/{}", unique("conns")), version));
+        }
+    }
+    let nats = env("PUB_IT_NATS").replacen("nats://", "nats://app:s3cret@", 1);
+    cases.push((nats, format!("/{}", unique("conns")), vec![]));
+    thread::scope(|s| {
+        for (url, dest, extra) in &cases {
+            s.spawn(move || {
+                let extra: Vec<&str> = extra.iter().map(String::as_str).collect();
+                let target = format!("{url}{dest}");
+                let args = [
+                    &["conns", &target, "-c", "200", "--subscribe", "--json", "-v"],
+                    &extra[..],
+                ];
+                let args = [&args.concat()[..], &["--hold", "12s"]].concat();
+                let home = tempfile::tempdir().unwrap();
+                let mut child = Command::new(env!("CARGO_BIN_EXE_pub"))
+                    .args(&args)
+                    .env("PUB_HOME", home.path())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                // -v says when all are connected; then give the last ones time to subscribe.
+                let mut log = BufReader::new(child.stderr.take().unwrap());
+                let (mut line, mut seen) = (String::new(), String::new());
+                while !line.contains("; holding") {
+                    line.clear();
+                    assert!(log.read_line(&mut line).unwrap() > 0, "{target}: {seen}");
+                    seen += &line;
+                }
+                let rest = thread::spawn(move || {
+                    let mut s = String::new();
+                    log.read_to_string(&mut s).unwrap();
+                    s
+                });
+                thread::sleep(Duration::from_secs(4));
+                ok(&[&["send", &target, "-d", "x", "-n", "3"], &extra[..]].concat());
+                let out = child.wait_with_output().unwrap();
+                let rest = rest.join().unwrap();
+                assert!(out.status.success(), "{target}: {rest}");
+                let r: Json = serde_json::from_slice(&out.stdout).unwrap();
+                assert_eq!(r["connected"], 200, "{target}");
+                assert_eq!(r["messages"], 600, "{target}: {r:#}");
+                assert_eq!(r["not_closed"], 0, "{target}: {r:#}");
+            });
+        }
+    });
+}

@@ -1,6 +1,7 @@
 <p align="center"><img src="docs/src/images/banner.png" alt="pub — the curl for messaging" width="100%"></p>
 
-`pub` sends, receives, browses and moves messages on message brokers from the command line.
+`pub` sends, receives, browses and moves messages on message brokers from the command line, and tests
+brokers with thousands of connections.
 
 ```bash
 pub send amq://mq01:61616/queue/orders -d '{"id":1}' -P orderId:long=1
@@ -8,6 +9,7 @@ pub recv jms.company.com/queue/orders -n 10 -m 5s -i
 pub ping jms.company.com -v
 pub recv 'mqtt://broker/sensors/#' -O qos=1 -i
 pub send mqtt://broker/sensors/kitchen -d 21.5 -H 'unit: C' -O retain=true
+pub conns amq://mq01:61616 -c 10000 --hold 1m
 ```
 
 **Documentation: <https://hyteio.github.io/pub/>**

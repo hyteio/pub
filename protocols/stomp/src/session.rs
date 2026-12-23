@@ -630,6 +630,16 @@ impl Session for StompSession {
         self.subscription(from, &opts, false, Some(to), moved)
     }
 
+    fn stay(&mut self, timeout: Option<Duration>) -> Result<()> {
+        let deadline = timeout.map(|t| Instant::now() + t);
+        while let Some(f) = self.recv(deadline)? {
+            if f.command == "ERROR" {
+                bail_kind!(Protocol, "server error: {}", f.error_text());
+            }
+        }
+        Ok(())
+    }
+
     fn close(&mut self) -> Result<()> {
         if self.closed {
             return Ok(());

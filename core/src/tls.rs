@@ -33,9 +33,10 @@ use crate::endpoint::Endpoint;
 use crate::error::Result;
 use crate::secrets::{FilePolicies, FilePolicy, read_checked};
 use crate::trace::Trace;
+use crate::transport::Sock;
 use crate::{bail_kind, err};
 
-pub type TlsStream = StreamOwned<ClientConnection, TcpStream>;
+pub type TlsStream = StreamOwned<ClientConnection, Sock>;
 
 #[derive(Debug, Clone, Default)]
 pub struct TlsOptions {
@@ -421,15 +422,17 @@ fn load_certs(
 }
 
 /// Wrap a connected socket in TLS and complete the handshake, so certificate
-/// problems surface at connect time rather than on first read.
+/// problems surface at connect time rather than on first read. `config` is what
+/// [`client_config`] made of `opts`.
 pub fn handshake(
-    mut tcp: TcpStream,
+    config: Arc<ClientConfig>,
+    tcp: TcpStream,
     host: &str,
     opts: &TlsOptions,
     timeout: Option<Duration>,
     trace: &Trace,
 ) -> Result<TlsStream> {
-    let config = client_config(opts)?;
+    let mut sock = Sock(tcp);
     let sni = opts.server_name.as_deref().unwrap_or(host).to_string();
     let name = ServerName::try_from(sni.clone())
         .map_err(|e| err!(Tls, "invalid TLS server name '{sni}': {e}"))?;
@@ -444,11 +447,12 @@ pub fn handshake(
         "TLS handshake, server name {sni}{verification}, versions {}..{}",
         opts.min_version, opts.max_version
     ));
-    tcp.set_read_timeout(timeout)
-        .and_then(|_| tcp.set_write_timeout(timeout))
+    sock.0
+        .set_read_timeout(timeout)
+        .and_then(|_| sock.0.set_write_timeout(timeout))
         .map_err(|e| err!(Io, "{e}"))?;
     while conn.is_handshaking() {
-        if let Err(e) = conn.complete_io(&mut tcp) {
+        if let Err(e) = conn.complete_io(&mut sock) {
             match e.kind() {
                 std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
                     bail_kind!(Timeout, "TLS handshake with {host} timed out")
@@ -476,7 +480,7 @@ pub fn handshake(
             }
         }
     }
-    tcp.set_read_timeout(None).map_err(|e| err!(Io, "{e}"))?;
+    sock.0.set_read_timeout(None).map_err(|e| err!(Io, "{e}"))?;
 
     if let (Some(v), Some(cs)) = (conn.protocol_version(), conn.negotiated_cipher_suite()) {
         let group = conn
@@ -488,7 +492,7 @@ pub fn handshake(
             cs.suite()
         ));
     }
-    Ok(StreamOwned::new(conn, tcp))
+    Ok(StreamOwned::new(conn, sock))
 }
 
 /// Display a TLS failure. rustls shows custom certificate errors with `Debug`
@@ -1105,6 +1109,7 @@ mod tests {
     fn connect(port: u16, opts: &TlsOptions) -> std::result::Result<TlsStream, String> {
         let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
         handshake(
+            client_config(opts).map_err(|e| e.to_string())?,
             tcp,
             "localhost",
             opts,

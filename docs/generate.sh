@@ -52,7 +52,7 @@ help_page() { # title, command words...
   "$PUB" --help
   echo '```'
   echo
-  for cmd in send recv browse unsub move ping modules formats; do
+  for cmd in send recv browse unsub move ping conns modules formats; do
     help_page "pub $cmd" "$cmd"
   done
   for sub in list create delete; do

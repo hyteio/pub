@@ -164,6 +164,7 @@ impl Module for RamqpModule {
             Verb::Move,
             Verb::Destinations,
             Verb::Ping,
+            Verb::Connections,
         ]
     }
 

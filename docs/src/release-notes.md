@@ -40,6 +40,12 @@ names. See [RabbitMQ URLs](protocols/ramqp.md#urls).
   consumer group (nothing is committed) and starts where `offset` says: `earliest`, `latest`, an
   offset, or the last N records. See [Apache Kafka](protocols/kafka.md).
 
+### New command
+
+- **`pub conns`** opens many connections at once (10,000 and more), holds them, optionally subscribed,
+  and reports connect times, failures and drops, as text or JSON. For every protocol but Kafka. See
+  [Many connections](connections.md).
+
 ### Everything else
 
 - **WebSockets** for MQTT, STOMP, NATS and AMQP 1.0: `mqtt+ws://`, `mqtt+wss://`,

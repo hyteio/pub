@@ -15,6 +15,7 @@ Commands:
   move     Move messages to another destination on the same broker, transactionally
   dest     List, create and delete destinations [alias: destinations]
   ping     Connect, handshake and show server information
+  conns    Open many connections at once, hold them, and report how it went
   alias    Manage host aliases (~/.pub/config.d)
   config   Inspect or initialise configuration
   modules  List protocol modules, their schemes and supported commands [alias: protocols]
@@ -287,6 +288,55 @@ Options:
   -O, --option <KEY=VALUE>             Set a module/connection setting, e.g. -O vhost=prod -O receipts=false
   -v, --verbose...                     Show connection details and protocol frames on stderr (-vv: no truncation)
   -h, --help                           Print help
+```
+
+## pub conns
+
+```text
+Open many connections at once, hold them, and report how it went
+
+Usage: pub conns [OPTIONS] <TARGET>
+
+Arguments:
+  <TARGET>  URL (scheme://host[:port]/destination) or alias[/destination]
+
+Options:
+  -u, --user <USER[:PASS]>             Credentials as user[:password]
+  -k, --insecure                       Skip TLS certificate verification
+      --cacert <FILE>                  Extra CA certificates (PEM) to trust
+      --tlsv1.2                        Accept TLS 1.2 or newer (default minimum is 1.3)
+      --tlsv1.3                        Require TLS 1.3
+      --tls-max <VERSION>              Highest TLS version to offer (1.2 or 1.3)
+      --ciphers <LIST>                 Allowed TLS cipher suites, in preference order (comma or colon separated)
+      --curves <LIST>                  TLS key exchange groups, in preference order, e.g. X25519:P-256
+      --cert <FILE>                    Client certificate (PEM) for mutual TLS
+      --key <FILE>                     Client private key (PEM) for mutual TLS
+      --connect-timeout <DURATION>     TCP connect + TLS handshake timeout [default: 5s; 0 = none]
+      --send-timeout <DURATION>        Timeout for a blocked socket write [default: 10s; 0 = none]
+      --receive-timeout <DURATION>     Timeout for an expected server reply, e.g. handshake or receipt [default: 10s; 0 = none]
+      --no-keepalive                   Disable TCP keepalive probes (on by default)
+      --keepalive-time <DURATION>      Idle time before the first keepalive probe [default: 30s; 0 = OS default]
+      --keepalive-interval <DURATION>  Time between unanswered keepalive probes [default: 10s; 0 = OS default]
+      --keepalive-count <N>            Unanswered keepalive probes before the connection is dropped [default: 3; 0 = OS default]
+      --receive-buffer <BYTES>         SO_RCVBUF size, e.g. 256k, 4m [default: OS autotuning]
+      --send-buffer <BYTES>            SO_SNDBUF size, e.g. 256k, 4m [default: OS autotuning]
+  -O, --option <KEY=VALUE>             Set a module/connection setting, e.g. -O vhost=prod -O receipts=false
+  -v, --verbose...                     Show connection details and protocol frames on stderr (-vv: no truncation)
+  -c, --connections <N>                How many connections to open [default: 100]
+      --rate <N>                       Open at most this many new connections per second [default: no limit]
+      --hold <DURATION>                How long to keep them open once the last one is connected (0 = until Ctrl-C) [default: 10s]
+      --subscribe                      Subscribe every connection to the destination, and count the messages it receives. They are acknowledged and thrown away
+      --dest <DEST>                    Destination to subscribe to (overrides the URL path)
+      --connecting <N>                 Connections that may be connecting at the same time [default: 200]
+      --workers <N>                    Threads to share the connections between [default: 4, or fewer CPUs]
+      --json                           Report in JSON
+  -h, --help                           Print help
+
+`{i}` in the destination, the user name or a setting becomes the connection's
+number, from 1: pub conns mqtt://host/devices/{i} -O client-id=device-{i}
+
+Exits with 0 if every connection was made and none dropped. -v shows only the
+first connection.
 ```
 
 ## pub modules

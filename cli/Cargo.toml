@@ -36,6 +36,7 @@ xml = ["dep:pub-format-xml"]
 [dependencies]
 clap.workspace = true
 pub-core.workspace = true
+serde_json.workspace = true
 pub-stomp = { workspace = true, optional = true }
 pub-mqtt = { workspace = true, optional = true }
 pub-openwire = { workspace = true, optional = true }
@@ -54,5 +55,4 @@ pub-amqp = { workspace = true, features = ["mock"] }
 pub-ramqp = { workspace = true, features = ["mock"] }
 pub-nats = { workspace = true, features = ["mock"] }
 pub-kafka = { workspace = true, features = ["mock"] }
-serde_json.workspace = true
 tempfile.workspace = true

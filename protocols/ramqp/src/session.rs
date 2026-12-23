@@ -1067,6 +1067,12 @@ impl Session for RamqpSession {
         Ok(())
     }
 
+    fn stay(&mut self, timeout: Option<Duration>) -> Result<()> {
+        let deadline = timeout.map(|t| Instant::now() + t);
+        while self.next_frame(deadline)?.is_some() {}
+        Ok(())
+    }
+
     fn close(&mut self) -> Result<()> {
         if self.closed {
             return Ok(());

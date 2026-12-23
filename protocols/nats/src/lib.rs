@@ -214,6 +214,7 @@ impl Module for NatsModule {
             Verb::Unsubscribe,
             Verb::Destinations,
             Verb::Ping,
+            Verb::Connections,
         ]
     }
 
