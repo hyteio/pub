@@ -5,7 +5,7 @@
 //!
 //! Reading accepts that and standard UTF-8 alike (4-byte sequences, a raw
 //! NUL), so messages from non-Java clients decode too. Writing still produces
-//! modified UTF-8, which today's Java clients require (see docs/src/development/backlog.md).
+//! modified UTF-8, which today's Java clients require (see docs/development/backlog.md).
 
 use pub_core::{Result, bail_kind};
 

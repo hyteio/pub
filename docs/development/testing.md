@@ -76,7 +76,7 @@ with *azure_servicebus* ticked to include the Service Bus emulator.
 ## Releases
 
 Before tagging, set the version in `Cargo.toml` and add it to the
-[release notes](../release-notes.md) as `## X.Y.Z`.
+[release notes](../src/release-notes.md) as `## X.Y.Z`.
 `.github/workflows/release.yml` runs when a version tag is pushed:
 
 ```bash
@@ -91,7 +91,7 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
 2. It builds `pub` with the `dist` profile (link-time optimisation, stripped) for Linux x86_64 and
    arm64 (statically linked with musl, so it runs on any distribution) and for macOS Intel and Apple
    Silicon, and signs build provenance for each archive and binary
-   ([`gh attestation verify`](../installation.md#verifying-a-download)).
+   ([`gh attestation verify`](../src/installation.md#verifying-a-download)).
 3. It creates the GitHub release, with a `pub-<tag>-<target>.tar.gz` per platform (the binary,
    `LICENSE` and `README.md`), its SHA-256 checksum, and the version's release notes
    (`.github/scripts/release-notes.sh`).

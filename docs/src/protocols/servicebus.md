@@ -47,6 +47,7 @@ over AMQP.
 
 ## The emulator
 
-The interop suite can run against Microsoft's emulator (see [Testing and CI](../development/testing.md)).
+The interop suite can run against Microsoft's emulator (see
+[Testing and CI](https://github.com/hyteio/pub/blob/main/docs/development/testing.md)).
 The emulator accepts any key and speaks only plain AMQP, so logins and TLS are tested only against
 a real namespace.

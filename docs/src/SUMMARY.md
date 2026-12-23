@@ -38,12 +38,3 @@
 # Releases
 
 - [Release notes](release-notes.md)
-
-# Development
-
-- [Architecture](development/architecture.md)
-- [Adding a protocol module](development/adding-a-module.md)
-- [Adding a message format](development/adding-a-format.md)
-- [Testing and CI](development/testing.md)
-- [OpenWire wire format](development/openwire/README.md)
-- [Backlog](development/backlog.md)

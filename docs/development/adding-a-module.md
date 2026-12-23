@@ -16,7 +16,7 @@
 4. Implement `pub_core::Module`: its name, the schemes it handles (`SchemeInfo { scheme,
    default_port, tls }`), the `Verb`s it supports, and `connect`. Declare every setting the module
    reads in `Module::settings()`, so it's validated and documented (the
-   [Settings reference](../reference/settings.md) is generated from these). Optional hooks:
+   [Settings reference](../src/reference/settings.md) is generated from these). Optional hooks:
 
    | Hook | For |
    |---|---|

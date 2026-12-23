@@ -173,8 +173,7 @@ Linux x86_64 and arm64 (static, musl) and macOS Intel and Apple Silicon, about 2
 ### Known limitations
 
 - OpenWire sends Java's modified UTF-8, so characters outside the Basic Multilingual Plane (emoji,
-  for instance) need a Java client that reads it; reading accepts both forms. See the
-  [backlog](development/backlog.md).
+  for instance) need a Java client that reads it; reading accepts both forms.
 - On Azure Service Bus, selectors, `--durable`, `unsub`, `move` and destination management are
   refused: Service Bus can't do them over AMQP. See [Azure Service Bus](protocols/servicebus.md).
 - No post-quantum key exchange yet: `ring` has no ML-KEM.

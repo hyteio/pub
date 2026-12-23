@@ -52,8 +52,8 @@ mdbook serve docs     # preview the documentation at http://localhost:3000
 ```
 
 The documentation's source is in [`docs/`](docs/src/SUMMARY.md); see
-[Testing and CI](https://hyteio.github.io/pub/development/testing.html) and
-[Architecture](https://hyteio.github.io/pub/development/architecture.html).
+[Testing and CI](docs/development/testing.md) and
+[Architecture](docs/development/architecture.md).
 
 ## License
 

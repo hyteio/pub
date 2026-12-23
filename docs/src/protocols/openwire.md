@@ -161,4 +161,4 @@ Broker internals (`ActiveMQ.Advisory.*`, `$sys.*`, `activemq.*`, temporary queue
 `--all`.
 
 The wire format pub implements, derived from the ActiveMQ source, is described in
-[OpenWire wire format](../development/openwire/README.md).
+[OpenWire wire format](https://github.com/hyteio/pub/tree/main/docs/development/openwire).
