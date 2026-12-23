@@ -84,7 +84,10 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
 ```
 
 1. It checks the tag matches the workspace version in `Cargo.toml` and the version has release
-   notes, and runs the tests.
+   notes, and runs the tests. It also checks that the Homebrew token of step 5 works
+   (`.github/scripts/check-tap-token.sh`), and warns when it expires within 14 days. Nothing is
+   built or published until all of this passes. With a bad token, save a new one and run the failed
+   job again.
 2. It builds `pub` with the `dist` profile (link-time optimisation, stripped) for Linux x86_64 and
    arm64 (statically linked with musl, so it runs on any distribution) and for macOS Intel and Apple
    Silicon, and signs build provenance for each archive and binary
@@ -99,8 +102,7 @@ git tag -m "pub 1.0.0" v1.0.0 && git push origin v1.0.0
 5. It writes `Formula/pub.rb` to the [hyteio/homebrew-tap](https://github.com/hyteio/homebrew-tap)
    repository, from `.github/scripts/homebrew-formula.sh` and the release's checksums. This needs
    the `HOMEBREW_TAP_TOKEN` secret in the `homebrew` environment (limited to `v*` tags): a
-   fine-grained token with Contents read and write on that repository only. Without it the step is
-   skipped.
+   fine-grained token with Contents read and write on that repository only.
 
 ## The documentation site
 

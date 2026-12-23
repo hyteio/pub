@@ -36,9 +36,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --all-features
 
+  # The Homebrew job runs after the release is published, which can't be undone. Find out now if its
+  # token doesn't work.
+  tap-token:
+    name: check the Homebrew token
+    runs-on: ubuntu-latest
+    # The `homebrew` environment (limited to v* tags) holds HOMEBREW_TAP_TOKEN: a fine-grained token
+    # with contents: write on hyteio/homebrew-tap.
+    environment: homebrew
+    steps:
+      - uses: actions/checkout@v7
+      - run: .github/scripts/check-tap-token.sh
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
   build:
     name: build ${{ matrix.target }}
-    needs: check
+    needs: [check, tap-token]
     strategy:
       fail-fast: false
       matrix:
@@ -93,7 +107,7 @@ jobs:
   # immutable once published, so everything they carry has to be ready before they're created.
   docs-book:
     name: build the documentation
-    needs: check
+    needs: [check, tap-token]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -139,22 +153,17 @@ jobs:
     name: update the Homebrew tap
     needs: release
     runs-on: ubuntu-latest
-    # The `homebrew` environment (limited to v* tags) holds HOMEBREW_TAP_TOKEN: a fine-grained token
-    # with contents: write on hyteio/homebrew-tap. Without it, this is skipped.
     environment: homebrew
     env:
       TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v7
-        if: env.TAP_TOKEN != ''
       - uses: actions/download-artifact@v8
-        if: env.TAP_TOKEN != ''
         with:
           pattern: pub-*
           path: dist
           merge-multiple: true
       - name: write and push the formula
-        if: env.TAP_TOKEN != ''
         run: |
           version="${GITHUB_REF_NAME#v}"
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/hyteio/homebrew-tap.git" tap
