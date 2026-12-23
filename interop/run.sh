@@ -3,9 +3,9 @@
 #
 # Starts ActiveMQ and Artemis (OpenWire plain / TLS / mutual TLS, STOMP,
 # STOMP over TLS, MQTT, AMQP 1.0, ActiveMQ's AMQP over TLS), RabbitMQ 4 (AMQP
-# 1.0), Mosquitto (MQTT plain / TLS / password) and NATS (plain, TLS after the
+# 1.0), Mosquitto (MQTT plain / TLS / password), HiveMQ CE (MQTT plain / TLS) and NATS (plain, TLS after the
 # greeting, TLS first; password, NKEY and token logins), Kafka (plain, TLS, SASL
-# PLAIN and SCRAM) and Redpanda, plus WebSocket listeners (ActiveMQ, Artemis, Mosquitto, NATS,
+# PLAIN and SCRAM) and Redpanda, plus WebSocket listeners (ActiveMQ, Artemis, Mosquitto, HiveMQ, NATS,
 # RabbitMQ Web STOMP and Web MQTT), compiles
 # the Java interop helpers against ActiveMQ's own client jars, then runs the
 # ignored tests in cli/tests/brokers.rs against them. Everything is torn down
@@ -25,7 +25,8 @@
 # arm64 it runs emulated and the first start takes a few minutes.
 #
 # Images: ACTIVEMQ_IMAGE (apache/activemq:6.3.2), ARTEMIS_IMAGE
-# (apache/activemq-artemis:latest), MOSQUITTO_IMAGE (eclipse-mosquitto:2), NATS_IMAGE (nats:2),
+# (apache/activemq-artemis:latest), MOSQUITTO_IMAGE (eclipse-mosquitto:2),
+# HIVEMQ_IMAGE (hivemq/hivemq-ce:2026.6), NATS_IMAGE (nats:2),
 # KAFKA_IMAGE (apache/kafka:4.4.0), REDPANDA_IMAGE (redpandadata/redpanda:v26.3.1),
 # RABBITMQ_IMAGE (rabbitmq:4-management), AZURE_SERVICEBUS_IMAGE
 # (mcr.microsoft.com/azure-messaging/servicebus-emulator:latest), AZURE_MSSQL_IMAGE
@@ -38,6 +39,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/pub-interop.XXXXXX")"
 activemq_image="${ACTIVEMQ_IMAGE:-apache/activemq:6.3.2}"
 artemis_image="${ARTEMIS_IMAGE:-apache/activemq-artemis:latest}"
 mosquitto_image="${MOSQUITTO_IMAGE:-eclipse-mosquitto:2}"
+hivemq_image="${HIVEMQ_IMAGE:-hivemq/hivemq-ce:2026.6}"
 nats_image="${NATS_IMAGE:-nats:2}"
 kafka_image="${KAFKA_IMAGE:-apache/kafka:4.4.0}"
 redpanda_image="${REDPANDA_IMAGE:-redpandadata/redpanda:v26.3.1}"
@@ -53,19 +55,21 @@ ARTEMIS_PORT=${ARTEMIS_PORT:-61726} ARTEMIS_TLS_PORT=${ARTEMIS_TLS_PORT:-61727}
 ARTEMIS_STOMP_PORT=${ARTEMIS_STOMP_PORT:-61723} ARTEMIS_MQTT_PORT=${ARTEMIS_MQTT_PORT:-61793}
 MOSQUITTO_PORT=${MOSQUITTO_PORT:-61883} MOSQUITTO_TLS_PORT=${MOSQUITTO_TLS_PORT:-61884}
 MOSQUITTO_AUTH_PORT=${MOSQUITTO_AUTH_PORT:-61885}
+HIVEMQ_PORT=${HIVEMQ_PORT:-61983} HIVEMQ_TLS_PORT=${HIVEMQ_TLS_PORT:-61984}
 ACTIVEMQ_AMQP_PORT=${ACTIVEMQ_AMQP_PORT:-61772} ACTIVEMQ_AMQPS_PORT=${ACTIVEMQ_AMQPS_PORT:-61771}
 ARTEMIS_AMQP_PORT=${ARTEMIS_AMQP_PORT:-61773} RABBITMQ_AMQP_PORT=${RABBITMQ_AMQP_PORT:-61774}
 KAFKA_PORT=${KAFKA_PORT:-61892} KAFKA_TLS_PORT=${KAFKA_TLS_PORT:-61893} KAFKA_SASL_PORT=${KAFKA_SASL_PORT:-61894}
 REDPANDA_PORT=${REDPANDA_PORT:-61895}
 NATS_PORT=${NATS_PORT:-61822} NATS_TLS_PORT=${NATS_TLS_PORT:-61823} NATS_TLSFIRST_PORT=${NATS_TLSFIRST_PORT:-61824}
-# WebSockets: ActiveMQ ws/wss (STOMP and MQTT), Mosquitto ws/wss, NATS ws/wss, RabbitMQ Web STOMP
-# and Web MQTT. Artemis takes WebSockets on its main port.
+# WebSockets: ActiveMQ ws/wss (STOMP and MQTT), Mosquitto ws/wss, HiveMQ ws/wss,
+# NATS ws/wss, RabbitMQ Web STOMP and Web MQTT. Artemis takes WebSockets on its main port.
 ACTIVEMQ_WS_PORT=${ACTIVEMQ_WS_PORT:-61714} ACTIVEMQ_WSS_PORT=${ACTIVEMQ_WSS_PORT:-61719}
 MOSQUITTO_WS_PORT=${MOSQUITTO_WS_PORT:-61886} MOSQUITTO_WSS_PORT=${MOSQUITTO_WSS_PORT:-61887}
+HIVEMQ_WS_PORT=${HIVEMQ_WS_PORT:-61986} HIVEMQ_WSS_PORT=${HIVEMQ_WSS_PORT:-61987}
 NATS_WS_PORT=${NATS_WS_PORT:-61825} NATS_WSS_PORT=${NATS_WSS_PORT:-61826}
 RABBITMQ_WEB_STOMP_PORT=${RABBITMQ_WEB_STOMP_PORT:-61674} RABBITMQ_WEB_MQTT_PORT=${RABBITMQ_WEB_MQTT_PORT:-61675}
 AZURE_SERVICEBUS_PORT=${AZURE_SERVICEBUS_PORT:-61775} AZURE_SERVICEBUS_HTTP_PORT=${AZURE_SERVICEBUS_HTTP_PORT:-61776}
-containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-kafka pub-it-redpanda pub-it-servicebus pub-it-sb-sql"
+containers="pub-it-activemq pub-it-artemis pub-it-mosquitto pub-it-hivemq pub-it-rabbitmq pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst pub-it-kafka pub-it-redpanda pub-it-servicebus pub-it-sb-sql"
 
 for tool in docker java javac keytool openssl curl; do
   command -v "$tool" >/dev/null || { echo "interop: $tool is required" >&2; exit 1; }
@@ -180,6 +184,21 @@ certfile /mosquitto/config/server.pem
 keyfile /mosquitto/config/server.key
 CONF
 
+mkdir -p "$work/hivemq"
+hivemq_tls="<tls><keystore><path>/certs/server.p12</path><password>$pw</password><private-key-password>$pw</private-key-password></keystore></tls>"
+hivemq_ws="<path>/mqtt</path><subprotocols><subprotocol>mqtt</subprotocol></subprotocols>"
+cat > "$work/hivemq/config.xml" <<CONF
+<?xml version="1.0"?>
+<hivemq>
+  <listeners>
+    <tcp-listener><port>1883</port><bind-address>0.0.0.0</bind-address></tcp-listener>
+    <tls-tcp-listener><port>8883</port><bind-address>0.0.0.0</bind-address>$hivemq_tls</tls-tcp-listener>
+    <websocket-listener><port>8000</port><bind-address>0.0.0.0</bind-address>$hivemq_ws</websocket-listener>
+    <tls-websocket-listener><port>8001</port><bind-address>0.0.0.0</bind-address>$hivemq_ws$hivemq_tls</tls-websocket-listener>
+  </listeners>
+</hivemq>
+CONF
+
 echo "interop: starting brokers"
 docker rm -f $containers >/dev/null 2>&1 || true
 docker run -d --name pub-it-activemq \
@@ -203,6 +222,9 @@ docker run -d --name pub-it-mosquitto -p $MOSQUITTO_PORT:1883 -p $MOSQUITTO_TLS_
   sh -c 'mosquitto_passwd -b -c /mosquitto/data/passwd app s3cret &&
          chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0600 /mosquitto/data/passwd &&
          exec mosquitto -c /mosquitto/config/mosquitto.conf' >/dev/null
+docker run -d --name pub-it-hivemq -p $HIVEMQ_PORT:1883 -p $HIVEMQ_TLS_PORT:8883 \
+  -p $HIVEMQ_WS_PORT:8000 -p $HIVEMQ_WSS_PORT:8001 \
+  -v "$certs:/certs:ro" -v "$work/hivemq/config.xml:/opt/hivemq/conf/config.xml:ro" "$hivemq_image" >/dev/null
 
 # NATS: plain with users (password and NKEY) and JetStream, TLS after the greeting with a token, and TLS first
 # (handshake_first). The NKEY is the public key of the seed the tests use (32 bytes of 9s).
@@ -298,6 +320,7 @@ wait_for() { # container, log line
 wait_for pub-it-activemq "Apache ActiveMQ .* started"
 wait_for pub-it-artemis "AMQ221007"
 wait_for pub-it-mosquitto "mosquitto version .* running"
+wait_for pub-it-hivemq "Started HiveMQ in"
 wait_for pub-it-rabbitmq "Server startup complete"
 for c in pub-it-nats pub-it-nats-tls pub-it-nats-tlsfirst; do wait_for $c "Server is ready"; done
 wait_for pub-it-kafka "Kafka Server started"
@@ -340,6 +363,8 @@ export PUB_IT_ARTEMIS_MQTT="mqtt://artemis:artemis@localhost:$ARTEMIS_MQTT_PORT"
 export PUB_IT_MOSQUITTO="mqtt://localhost:$MOSQUITTO_PORT"
 export PUB_IT_MOSQUITTO_TLS="mqtts://localhost:$MOSQUITTO_TLS_PORT"
 export PUB_IT_MOSQUITTO_AUTH="mqtt://localhost:$MOSQUITTO_AUTH_PORT"
+export PUB_IT_HIVEMQ="mqtt://localhost:$HIVEMQ_PORT"
+export PUB_IT_HIVEMQ_TLS="mqtts://localhost:$HIVEMQ_TLS_PORT"
 export PUB_IT_ACTIVEMQ_AMQP="amqp://localhost:$ACTIVEMQ_AMQP_PORT"
 export PUB_IT_ACTIVEMQ_AMQPS="amqps://localhost:$ACTIVEMQ_AMQPS_PORT"
 export PUB_IT_ARTEMIS_AMQP="amqp://artemis:artemis@localhost:$ARTEMIS_AMQP_PORT"
@@ -365,6 +390,8 @@ export PUB_IT_ACTIVEMQ_WS="localhost:$ACTIVEMQ_WS_PORT" PUB_IT_ACTIVEMQ_WSS="loc
 export PUB_IT_ARTEMIS_WS="artemis:artemis@localhost:$ARTEMIS_PORT"
 export PUB_IT_MOSQUITTO_WS="mqtt+ws://localhost:$MOSQUITTO_WS_PORT"
 export PUB_IT_MOSQUITTO_WSS="mqtt+wss://localhost:$MOSQUITTO_WSS_PORT"
+export PUB_IT_HIVEMQ_WS="mqtt+ws://localhost:$HIVEMQ_WS_PORT"
+export PUB_IT_HIVEMQ_WSS="mqtt+wss://localhost:$HIVEMQ_WSS_PORT"
 export PUB_IT_NATS_WS="nats+ws://app:s3cret@localhost:$NATS_WS_PORT"
 export PUB_IT_NATS_WSS="nats+wss://t0ken@localhost:$NATS_WSS_PORT"
 export PUB_IT_RABBITMQ_WEB_STOMP="stomp+ws://guest:guest@localhost:$RABBITMQ_WEB_STOMP_PORT"

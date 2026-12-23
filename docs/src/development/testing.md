@@ -25,7 +25,7 @@ tests in `cli/tests/brokers.rs`:
 | OpenWire | ActiveMQ | TLS 1.3/1.2 and trust, mutual TLS, Java producer → pub and pub → Java consumer (all property types, compression), prefetch and redelivery, selectors, pulls, topics, scheduled delivery, replay strategies, browse, durable subscriptions, transactions, `move`, destinations, XML |
 | STOMP | ActiveMQ | headers, properties and binary bodies, selectors, topics, text vs bytes as Java sees them, TLS, refused logins, heart-beats, durable subscriptions, browse, transactions, `move` |
 | AMQP 1.0 | ActiveMQ (with `transport.transformer=jms`), RabbitMQ 4 | typed properties and multi-frame messages, selectors, pub ⇄ Java through ActiveMQ's JMS transformer, topics, durable subscriptions, browse, scheduled delivery, transactions and `move` (refused on RabbitMQ), AMQP over TLS |
-| MQTT | Mosquitto, ActiveMQ (3.1.1) | 5 and 3.1.1 publish/subscribe, MQTT 5 properties, retained messages, persistent sessions and `--durable`, will messages, shared subscriptions, topic aliases, TLS and passwords, MQTT ⇄ OpenWire |
+| MQTT | Mosquitto, HiveMQ CE, ActiveMQ (3.1.1) | 5 and 3.1.1 publish/subscribe, MQTT 5 properties, retained messages, persistent sessions and `--durable`, will messages, shared subscriptions, topic aliases, TLS and passwords, MQTT ⇄ OpenWire |
 | AMQP 0-9-1 | RabbitMQ 4 | logins and vhosts, queues, exchanges and topics, unroutable messages, durable subscriptions, transactions, `move`, declaring and deleting, 0-9-1 ⇄ 1.0 |
 | Azure Service Bus | Microsoft's emulator (opt-in) | typed properties and multi-frame messages, subscription rules, peek-based browse, transactions, scheduled delivery, the refusals |
 
@@ -33,7 +33,7 @@ tests in `cli/tests/brokers.rs`:
   test runner.
 - `KEEP=1` leaves the brokers running afterwards.
 - ActiveMQ is pinned to `apache/activemq:6.3.2`. `ACTIVEMQ_IMAGE`, `MOSQUITTO_IMAGE`,
-  `RABBITMQ_IMAGE`, `AZURE_SERVICEBUS_IMAGE` and `AZURE_MSSQL_IMAGE` pick other images.
+  `HIVEMQ_IMAGE`, `RABBITMQ_IMAGE`, `AZURE_SERVICEBUS_IMAGE` and `AZURE_MSSQL_IMAGE` pick other images.
 - **Azure Service Bus** is opt-in: `AZURE_SERVICEBUS=1 interop/run.sh`. That accepts the emulator's
   and SQL Server's license terms. SQL Server is amd64-only, so on arm64 it runs emulated and the
   first start takes a few minutes. The emulator accepts any key, so logins aren't tested there.
