@@ -48,40 +48,6 @@ pub fn expand_short_aliases<I: IntoIterator<Item = std::ffi::OsString>>(
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn expand(args: &[&str]) -> Vec<String> {
-        expand_short_aliases(args.iter().map(std::ffi::OsString::from))
-            .into_iter()
-            .map(|a| a.into_string().unwrap())
-            .collect()
-    }
-
-    #[test]
-    fn sf_means_selector_file() {
-        assert_eq!(
-            expand(&["pub", "recv", "u", "-sf", "f"]),
-            ["pub", "recv", "u", "--selector-file", "f"]
-        );
-        assert_eq!(
-            expand(&["pub", "recv", "-sf=f"]),
-            ["pub", "recv", "--selector-file=f"]
-        );
-        // Not -s with a value, not other subcommands, not after --.
-        assert_eq!(expand(&["pub", "recv", "-sfoo"]), ["pub", "recv", "-sfoo"]);
-        assert_eq!(
-            expand(&["pub", "send", "u", "-d", "-sf"]),
-            ["pub", "send", "u", "-d", "-sf"]
-        );
-        assert_eq!(
-            expand(&["pub", "recv", "--", "-sf"]),
-            ["pub", "recv", "--", "-sf"]
-        );
-    }
-}
-
 #[derive(Parser)]
 #[command(name = "pub", version, about = "The curl for messaging", after_help = AFTER_HELP)]
 pub struct Cli {
@@ -584,4 +550,38 @@ pub enum ConfigCmd {
         /// Module name, e.g. openwire; omit for all
         module: Option<String>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expand(args: &[&str]) -> Vec<String> {
+        expand_short_aliases(args.iter().map(std::ffi::OsString::from))
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn sf_means_selector_file() {
+        assert_eq!(
+            expand(&["pub", "recv", "u", "-sf", "f"]),
+            ["pub", "recv", "u", "--selector-file", "f"]
+        );
+        assert_eq!(
+            expand(&["pub", "recv", "-sf=f"]),
+            ["pub", "recv", "--selector-file=f"]
+        );
+        // Not -s with a value, not other subcommands, not after --.
+        assert_eq!(expand(&["pub", "recv", "-sfoo"]), ["pub", "recv", "-sfoo"]);
+        assert_eq!(
+            expand(&["pub", "send", "u", "-d", "-sf"]),
+            ["pub", "send", "u", "-d", "-sf"]
+        );
+        assert_eq!(
+            expand(&["pub", "recv", "--", "-sf"]),
+            ["pub", "recv", "--", "-sf"]
+        );
+    }
 }
